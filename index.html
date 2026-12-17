@@ -91,9 +91,8 @@ button[aria-pressed=true]{background:var(--blue);color:var(--card)}
 <p class="caution noprint"><b>Verify every step against the real process.</b> AI can pick the wrong moment, misplace the circle or miss details. Click text to edit it. Choose Circle, Box or Arrow and drag on a picture to add it. Choose Erase and tap a shape to remove it. Check the Japanese too.</p>
 <div class="row noprint"><button id="word">Download for Word</button><button id="srt">Download cleaned subtitles</button><button id="save">Download as HTML</button><button onclick="print()">Print / Save as PDF</button></div>
 <h2>作業手順書 / Work Standard</h2>
-<table><tr><td>作業名 / Work name</td><td contenteditable data-k="work">組立手順書</td><td>文書番号 / Document no.</td><td contenteditable data-k="docno"></td></tr><tr><td>機種名 / Model name</td><td contenteditable data-k="model">【要記入】</td><td>機種番号 / Model no.</td><td contenteditable data-k="modelno">【要記入】</td></tr><tr><td>工程名 / Process</td><td contenteditable data-k="process"></td><td>作成日 / Created</td><td contenteditable data-k="date"></td></tr><tr><td>作成者 / Author</td><td contenteditable data-k="author">【要記入】</td><td>工程名 (English)</td><td contenteditable data-k="process_en"></td></tr></table><h3>【使用部品及び組立品】 Parts</h3><div class="list" lang="ja" contenteditable data-k="parts_ja"></div><div class="list" contenteditable data-k="parts"></div><h3>【使用工具/装置】 Tools</h3><div class="list" lang="ja" contenteditable data-k="tools_ja"></div><div class="list" contenteditable data-k="tools"></div><h3>【作業内容】 Work description</h3><div class="list" lang="ja" contenteditable data-k="description_ja"></div><div class="list" contenteditable data-k="description"></div><h3>【作業注意点】 Cautions</h3><div class="list" lang="ja" contenteditable data-k="cautions_ja"></div><div class="list" contenteditable data-k="cautions"></div>
+<table><tr><td>作業名 / Work name</td><td contenteditable data-k="work">組立手順書</td><td>文書番号 / Document no.</td><td contenteditable data-k="docno"></td></tr><tr><td>機種名 / Model name</td><td contenteditable data-k="model">【要記入】</td><td>機種番号 / Model no.</td><td contenteditable data-k="modelno">【要記入】</td></tr><tr><td>工程名 / Process</td><td contenteditable data-k="process"></td><td>作成日 / Created</td><td contenteditable data-k="date"></td></tr><tr><td>作成者 / Author</td><td contenteditable data-k="author">【要記入】</td><td>工程名 (English)</td><td contenteditable data-k="process_en"></td></tr></table>
 <h3>【作業手順】 Work procedure</h3>
-<p class="mute noprint" id="analysis"></p>
 <details class="noprint"><summary class="mute">What the AI heard or read</summary><p id="heard" class="mute" style="white-space:pre-wrap"></p></details>
 <div id="steps"></div>
 </div>
@@ -297,17 +296,14 @@ $('go').onclick=()=>{
     if(!ops.length)throw new Error('No operations were found. Try a clearer video or describe the task.');
 
     progress(38,'Technical writer is writing the steps…');
-    const out=await ask([{text:`You are a technical writer of factory work instructions. ${about} The process is: ${plan.process}. Write EXACTLY ${ops.length} steps, one for each operation below, in the same order: ${JSON.stringify(ops.map((o,n)=>({operation:n+1,...o})))}. Narration: ${JSON.stringify(plan.narration)}. Also give doc: process_ja and process (process name), and description, parts, tools and cautions, each in English and in Japanese (_ja), one item per line. Include only what is seen, said or given by the user. Final tightening must appear only where it actually happens. For each step give operation (its number), title, instruction (imperative, 1-2 sentences naming the action and part; include the quantity if seen or said), highlight (the small spot to look at), caution (safety or quality note, or empty string), in English; title_ja, instruction_ja, caution_ja with the same content in natural Japanese work-instruction style; timestamp = the second within that operation that shows it best. Never invent torque values, part numbers, measurements or tool sizes.`},...speech.filter(p=>p.text),...frames],
-      obj({doc:obj(Object.fromEntries(['process','description','parts','tools','cautions'].flatMap(k=>[[k,str],[k+'_ja',str]]))),steps:list({operation:int,title:str,instruction:str,timestamp:num,highlight:str,caution:str,title_ja:str,instruction_ja:str,caution_ja:str})}));
+    const out=await ask([{text:`You are a technical writer of factory work instructions. ${about} The process is: ${plan.process}. Write EXACTLY ${ops.length} steps, one for each operation below, in the same order: ${JSON.stringify(ops.map((o,n)=>({operation:n+1,...o})))}. Narration: ${JSON.stringify(plan.narration)}. Also give doc: process_ja and process (process name). Include only what is seen, said or given by the user. Final tightening must appear only where it actually happens. For each step give operation (its number), title, instruction (imperative, 1-2 sentences naming the action and part; include the quantity if seen or said), highlight (the small spot to look at), caution (safety or quality note, or empty string), in English; title_ja, instruction_ja, caution_ja with the same content in natural Japanese work-instruction style; timestamp = the second within that operation that shows it best. Never invent torque values, part numbers, measurements or tool sizes.`},...speech.filter(p=>p.text),...frames],
+      obj({doc:obj(Object.fromEntries(['process'].flatMap(k=>[[k,str],[k+'_ja',str]]))),steps:list({operation:int,title:str,instruction:str,timestamp:num,highlight:str,caution:str,title_ja:str,instruction_ja:str,caution_ja:str})}));
     const steps=ops.map((o,n)=>{const x=out.steps?.find(y=>y.operation===n+1);return x&&{...x,timestamp:Math.max(o.start,Math.min(o.end,x.timestamp))}}).filter(Boolean);
     if(!steps.length)throw new Error('No steps were written. Please try again.');
     const d=out.doc||{},set=(k,v)=>{const e=document.querySelector(`[data-k="${k}"]`);if(e)e.textContent=v||''};
-    for(const k of ['description','parts','tools','cautions']){set(k,d[k]);set(k+'_ja',d[k+'_ja'])}
     set('process',d.process_ja);set('process_en',d.process);set('date',new Date().toLocaleDateString('ja-JP'));
     narration=plan.narration||[];
-    $('analysis').textContent=`Process: ${plan.process} ${steps.length} steps. Analysis covers up to ${fmt(Math.min(reach(plan),dur))} of ${fmt(dur)}. Model used: ${working}.`;
     $('heard').textContent=[note,...(plan.narration||[]).map(n=>fmt(n.start)+' '+n.said)].join('\n');
-    $('analysis').textContent=`Process: ${plan.process} Analysis covers up to ${fmt(Math.min(reach(plan),dur))} of ${fmt(dur)}. Step pictures run from ${fmt(steps[0].timestamp)} to ${fmt(steps.at(-1).timestamp)}.`;
     todo=[...steps];total=todo.length;await finish();
   });
 };
@@ -396,8 +392,6 @@ function buildDocx(D,v,steps){
     const k=ja?'_ja':'',L=(j,e)=>ja?j:e;
     const rows=[[L('作業名','Work name'),v.work,L('文書番号','Document no.'),v.docno],[L('機種名','Model name'),v.model,L('機種番号','Model no.'),v.modelno],[L('工程名','Process'),ja?v.process:v.process_en,L('作成日','Created'),v.date],[L('作成者','Author'),v.author,'','']];
     const out=[P(L('作業手順書','Work Standard'),{bold:true,size:32,page}),new D.Table({width:{size:9000,type:'dxa'},columnWidths:[1800,2700,1800,2700],rows:rows.map(r=>new D.TableRow({children:r.map((c,i)=>new D.TableCell({width:{size:i%2?2700:1800,type:'dxa'},children:[P(c||'',{bold:!(i%2)})]}))}))})];
-    for(const [key,j,e] of [['parts','使用部品及び組立品','Parts and assemblies'],['tools','使用工具/装置','Tools and equipment'],['description','作業内容','Work description'],['cautions','作業注意点','Cautions']])
-      out.push(P(`【${L(j,e)}】`,{bold:true}),...(v[key+k]||'').split('\n').filter(Boolean).map(t=>P('・'+t.replace(/^[・\-•]\s*/,''))));
     out.push(P(`【${L('作業手順','Work procedure')}】`,{bold:true}));
     steps.forEach((s,i)=>{
       out.push(P(`${i+1}. ${ja?s.titleJa:s.title}`,{bold:true}),P(ja?s.textJa:s.text));
