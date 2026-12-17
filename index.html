@@ -72,10 +72,11 @@ button[aria-pressed=true]{background:var(--blue);color:var(--card)}
 </section>
 <section>
 <h2>2. Create the instructions</h2>
-<p class="caution">Your video file stays on this device. Screenshots, and its audio or your subtitles if used, are sent to Google. For confidential work, check Google’s terms for your API tier and your company rules first.</p>
+<p class="caution">Your video file stays on this device. Screenshots, and its audio, your subtitles and reference text if used, are sent to Google. For confidential work, check Google’s terms for your API tier and your company rules first.</p>
 <label><input type="checkbox" id="audio" checked style="width:auto"> Use the voice in the video (sends the audio to Google)</label>
 <label>Or upload subtitles (.srt, .vtt, .txt), used instead of the audio<input id="subs" type="file" accept=".srt,.vtt,.txt"></label>
 <label>Maximum number of steps<input id="maxsteps" type="number" min="3" max="30" value="7"></label>
+<label>Reference file, e.g. an existing work instruction (.docx or .txt)<input id="ref" type="file" accept=".docx,.txt"></label>
 <label>What is this task? (optional, helps the AI)<textarea id="context" rows="4" placeholder="Describe the job, or paste an existing instruction"></textarea>
 <label>Factory words and their meaning (optional)<textarea id="terms" rows="2" placeholder="Example: サラキャップ = countersunk socket head screw"></textarea></label></label>
 <details><summary>Advanced settings</summary>
@@ -98,6 +99,7 @@ button[aria-pressed=true]{background:var(--blue);color:var(--card)}
 </div>
 </div>
 </main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
 <script>
 const $=id=>document.getElementById(id),API='https://generativelanguage.googleapis.com/v1beta/';
@@ -263,7 +265,7 @@ $('go').onclick=()=>{
       frames.push({text:`t=${t.toFixed(1)}s`},{img:b64(grab(512))});
       progress(30*i/count,`Reading video: frame ${i+1} of ${count}`);
     }
-    const about=`Frames in time order from one factory task video lasting ${dur.toFixed(1)} seconds. User's description or existing instruction: ${$('context').value.trim()||'none'}. Factory words: ${$('terms').value.trim()||'none'}. All times are in seconds.`;
+    const about=`Frames in time order from one factory task video lasting ${dur.toFixed(1)} seconds. User's description or existing instruction: ${$('context').value.trim()||'none'}. Factory words: ${$('terms').value.trim()||'none'}. If an existing work instruction is given, use it as the reference: follow its step order, terms, wording, cautions and header details, unless the video or narration clearly shows otherwise. All times are in seconds.`;
     const speech=[];let note='';
     const file=$('subs').files[0];
     if(file){speech.push({text:'Subtitles of the narration (automatic, may contain errors):\n'+(await file.text()).replace(/\r/g,'').split(/\n\s*\n/).filter(b=>!/ご視聴ありがとう|チャンネル登録/.test(b)).join('\n\n')});note='Used your subtitles.'}
@@ -296,11 +298,12 @@ $('go').onclick=()=>{
     if(!ops.length)throw new Error('No operations were found. Try a clearer video or describe the task.');
 
     progress(38,'Technical writer is writing the steps…');
-    const out=await ask([{text:`You are a technical writer of factory work instructions. ${about} The process is: ${plan.process}. Write EXACTLY ${ops.length} steps, one for each operation below, in the same order: ${JSON.stringify(ops.map((o,n)=>({operation:n+1,...o})))}. Narration: ${JSON.stringify(plan.narration)}. Also give doc: process_ja and process (process name). Include only what is seen, said or given by the user. Final tightening must appear only where it actually happens. For each step give operation (its number), title, instruction (imperative, 1-2 sentences naming the action and part; include the quantity if seen or said), highlight (the small spot to look at), caution (safety or quality note, or empty string), in English; title_ja, instruction_ja, caution_ja with the same content in natural Japanese work-instruction style; timestamp = the second within that operation that shows it best. Never invent torque values, part numbers, measurements or tool sizes.`},...speech.filter(p=>p.text),...frames],
-      obj({doc:obj(Object.fromEntries(['process'].flatMap(k=>[[k,str],[k+'_ja',str]]))),steps:list({operation:int,title:str,instruction:str,timestamp:num,highlight:str,caution:str,title_ja:str,instruction_ja:str,caution_ja:str})}));
+    const out=await ask([{text:`You are a technical writer of factory work instructions. ${about} The process is: ${plan.process}. Write EXACTLY ${ops.length} steps, one for each operation below, in the same order: ${JSON.stringify(ops.map((o,n)=>({operation:n+1,...o})))}. Narration: ${JSON.stringify(plan.narration)}. Also give doc: process_ja and process (process name), plus work, model, modelno and author copied from the reference (empty string if not there). Include only what is seen, said or given by the user. Final tightening must appear only where it actually happens. For each step give operation (its number), title, instruction (imperative, 1-2 sentences naming the action and part; include the quantity if seen or said), highlight (the small spot to look at), caution (safety or quality note, or empty string), in English; title_ja, instruction_ja, caution_ja with the same content in natural Japanese work-instruction style; timestamp = the second within that operation that shows it best. Never invent torque values, part numbers, measurements or tool sizes.`},...speech.filter(p=>p.text),...frames],
+      obj({doc:obj(Object.fromEntries(['process','process_ja','work','model','modelno','author'].map(k=>[k,str]))),steps:list({operation:int,title:str,instruction:str,timestamp:num,highlight:str,caution:str,title_ja:str,instruction_ja:str,caution_ja:str})}));
     const steps=ops.map((o,n)=>{const x=out.steps?.find(y=>y.operation===n+1);return x&&{...x,timestamp:Math.max(o.start,Math.min(o.end,x.timestamp))}}).filter(Boolean);
     if(!steps.length)throw new Error('No steps were written. Please try again.');
     const d=out.doc||{},set=(k,v)=>{const e=document.querySelector(`[data-k="${k}"]`);if(e)e.textContent=v||''};
+    for(const k of ['work','model','modelno','author'])if(d[k])set(k,d[k]);
     set('process',d.process_ja);set('process_en',d.process);set('date',new Date().toLocaleDateString('ja-JP'));
     narration=plan.narration||[];
     $('heard').textContent=[note,...(plan.narration||[]).map(n=>fmt(n.start)+' '+n.said)].join('\n');
@@ -380,6 +383,14 @@ async function addStep(s){
 }
 function number(){[...$('steps').children].forEach((c,i)=>c.querySelector('b').textContent=i+1)}
 function save(href,name){const a=document.createElement('a');a.href=href;a.download=name;a.click()}
+// Read the reference file in the browser and show its text in the task box.
+$('ref').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;$('err').textContent='';
+  try{
+    const text=/\.docx$/i.test(f.name)?(await mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()})).value:await f.text();
+    $('context').value=text.replace(/\n{2,}/g,'\n').trim();
+  }catch{$('err').textContent='Could not read that file. Use .docx or .txt, or paste the text into the task box.'}
+};
 $('srt').onclick=()=>{
   if(!narration.length)return $('err').textContent='There is no narration to download.';
   const t=x=>new Date(x*1000).toISOString().slice(11,23).replace('.',',');
