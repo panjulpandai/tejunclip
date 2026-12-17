@@ -70,6 +70,7 @@ button[aria-pressed=true]{background:var(--blue);color:var(--card)}
 <section>
 <h2>2. Create the instructions</h2>
 <p class="caution">Your video file stays on this device. Screenshots from it are sent to Google. For confidential work, check Google’s terms for your API tier and your company rules first.</p>
+<label>What is this task? (optional, helps the AI)<input id="context" placeholder="Example: fastening a bracket plate with screws"></label>
 <details><summary>Advanced settings</summary>
 <label>Maximum frames sent<input id="max" type="number" min="10" max="90" value="90"></label>
 </details>
@@ -83,6 +84,7 @@ button[aria-pressed=true]{background:var(--blue);color:var(--card)}
 <p class="caution noprint"><b>Verify every step against the real process.</b> AI can pick the wrong moment, misplace the circle or miss details. Click text to edit it. Choose Circle, Box or Arrow and drag on a picture to add it. Choose Erase and tap a shape to remove it. Check the Japanese too.</p>
 <div class="row noprint"><button id="save">Download as HTML</button><button onclick="print()">Print / Save as PDF</button></div>
 <h2 id="doctitle" contenteditable style="margin-top:14px">Work instruction / <span lang="ja">作業手順書</span></h2>
+<p class="mute noprint" id="analysis"></p>
 <div id="steps"></div>
 </div>
 </div>
@@ -164,7 +166,7 @@ async function call(model,parts,schema){
 }
 // If a model is retired, blocked or busy, move to the next one automatically.
 async function ask(parts,schema,quick){
-  const queue=[working,'gemini-3.5-flash-lite','gemini-flash-latest','gemini-flash-lite-latest',...listed.filter(n=>n.includes('flash')).reverse(),...[...listed].reverse()].filter(Boolean);
+  const queue=[working,'gemini-flash-latest','gemini-3.5-flash-lite','gemini-flash-lite-latest',...listed.filter(n=>n.includes('flash')).reverse(),...[...listed].reverse()].filter(Boolean);
   const tried=new Set();let last,blocked=false;
   while(queue.length&&tried.size<6){
     const m=queue.shift();if(tried.has(m))continue;tried.add(m);
@@ -231,16 +233,34 @@ $('go').onclick=()=>{
   work(async()=>{
     todo=[];$('steps').textContent='';$('result').hidden=true;
     last='';
-    const dur=video.duration,count=Math.max(10,Math.min(90,+$('max').value||90,Math.ceil(dur)));
-    const parts=[{text:`These are timed frames from one factory task video, ${fmt(dur)} long. List the work steps in order. Write title, instruction (imperative, 1-2 sentences), highlight (the part the operator must look at) and caution (safety or quality note, or empty string) in English. Also write title_ja, instruction_ja and caution_ja: the same content in natural Japanese as used in factory work instructions. timestamp is MM:SS. Describe only what is visible. Never invent torque values, part numbers, measurements or tool sizes.`}];
+    const dur=video.duration,count=Math.max(10,Math.min(90,+$('max').value||90,Math.ceil(dur*1.5)));
+    const frames=[];
     for(let i=0;i<count;i++){
       const t=(i+.5)*dur/count;await seek(t);
-      parts.push({text:'Time '+fmt(t)},{img:b64(grab(512))});
+      frames.push({text:`t=${t.toFixed(1)}s`},{img:b64(grab(512))});
       progress(30*i/count,`Reading video: frame ${i+1} of ${count}`);
     }
-    progress(35,'Writing the steps… this can take a minute');
-    const {steps}=await ask(parts,obj({steps:{type:'array',items:obj({title:str,instruction:str,timestamp:str,highlight:str,caution:str,title_ja:str,instruction_ja:str,caution_ja:str})}}));
-    if(!steps?.length)throw new Error('No steps were found. Try a clearer or shorter video.');
+    const about=`Frames in time order from one factory task video lasting ${dur.toFixed(1)} seconds. User's description: ${$('context').value.trim()||'none'}. All times are in seconds.`;
+    const num={type:'number'},list=p=>({type:'array',items:obj(p)});
+
+    progress(32,'Process engineer is studying the whole video…');
+    const brief={text:`You are a senior process engineer. ${about} Study ALL frames from first to last before answering. Say what the process is, then split the entire video, from 0 to ${dur.toFixed(1)}, into phases by what changes: the action, tool, part or position. Follow hands, tools and parts between frames. A repeated action (such as screw after screw) is ONE phase with repeats set to the count you can see. Never invent anything.`};
+    const schema=obj({process:str,phases:list({start:num,end:num,action:str,repeats:{type:'integer'}})});
+    let plan=await ask([brief,...frames],schema);
+    const reach=p=>Math.max(0,...(p.phases||[]).map(x=>x.end));
+    if(reach(plan)<dur*.85){
+      progress(36,'Checking the part of the video that was missed…');
+      const again=await ask([brief,{text:`A first attempt stopped at ${reach(plan)} seconds. Cover the video to the very end.`},...frames],schema);
+      if(reach(again)>reach(plan))plan=again;
+    }
+
+    progress(38,'Technical writer is writing the steps…');
+    let {steps}=await ask([{text:`You are a technical writer of factory work instructions. ${about} A process engineer's analysis: ${JSON.stringify(plan)}. Check it against the frames and write the steps in time order, covering the whole video. One step per distinct operation; never write two steps that say the same thing, and merge repeated actions into one step. For each: title, instruction (imperative, 1-2 sentences, naming the specific action and part), highlight (the small spot to look at), caution (safety or quality note, or empty string), in English; title_ja, instruction_ja, caution_ja with the same content in natural Japanese work-instruction style; timestamp = the second that shows the step best. Never invent torque values, part numbers, measurements or tool sizes.`},...frames],
+      obj({steps:list({title:str,instruction:str,timestamp:num,highlight:str,caution:str,title_ja:str,instruction_ja:str,caution_ja:str})}));
+    const key=x=>x.instruction.toLowerCase().replace(/\W/g,'');
+    steps=(steps||[]).filter((x,i,a)=>!i||key(x)!==key(a[i-1])).sort((a,b)=>a.timestamp-b.timestamp);
+    if(!steps.length)throw new Error('No steps were found. Try a clearer or shorter video.');
+    $('analysis').textContent=`Process: ${plan.process} Analysis covers up to ${fmt(Math.min(reach(plan),dur))} of ${fmt(dur)}. Step pictures run from ${fmt(steps[0].timestamp)} to ${fmt(steps.at(-1).timestamp)}.`;
     todo=[...steps];total=todo.length;await finish();
   });
 };
