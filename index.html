@@ -1,311 +1,249 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Video to Work Instruction</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Work Instruction Maker</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --text:#1c1f24; --muted:#667085; --line:#e3e6eb; --accent:#2563eb; --err:#c0392b; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#14161a; --card:#1d2026; --text:#eceff4; --muted:#9aa3b2; --line:#2e333c; --accent:#5b8def; --err:#ff7b6b; }
-  }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
-  main { max-width:900px; margin:0 auto; padding:24px 16px 64px; }
-  h1 { font-size:1.6rem; margin:0 0 4px; }
-  .sub { color:var(--muted); margin:0 0 20px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
-  label { display:block; font-weight:600; font-size:.9rem; margin:12px 0 4px; }
-  label:first-child { margin-top:0; }
-  input[type=text], input[type=password], input[type=number] {
-    width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); font-size:1rem; }
-  .row { display:flex; gap:12px; flex-wrap:wrap; }
-  .row > div { flex:1 1 200px; }
-  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:10px 18px; font-size:1rem; cursor:pointer; }
-  button.secondary { background:transparent; color:var(--accent); border:1px solid var(--accent); }
-  button:disabled { opacity:.5; cursor:not-allowed; }
-  .hint { color:var(--muted); font-size:.85rem; margin-top:4px; }
-  #status { margin:12px 0 0; font-size:.95rem; }
-  #status.err { color:var(--err); }
-  progress { width:100%; height:8px; margin-top:8px; }
-  video { max-width:100%; border-radius:8px; margin-top:10px; max-height:260px; background:#000; }
-  .step { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:16px; }
-  @media (max-width:700px) { .step { grid-template-columns:1fr; } }
-  .step img { width:100%; border-radius:8px; border:1px solid var(--line); display:block; }
-  .step h3 { margin:0 0 6px; font-size:1.1rem; }
-  [contenteditable] { outline:none; border-radius:6px; padding:2px 4px; margin:0 -4px; }
-  [contenteditable]:focus { background:var(--bg); box-shadow:0 0 0 2px var(--accent); }
-  .caution { background:#fff4e5; color:#7a4a00; border-radius:8px; padding:6px 10px; margin-top:8px; font-size:.92rem; }
-  @media (prefers-color-scheme: dark) { .caution { background:#3a2d14; color:#ffd699; } }
-  .meta { color:var(--muted); font-size:.8rem; margin-top:8px; }
-  .tools { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
-  .tools button { padding:6px 12px; font-size:.85rem; }
-  .actions { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px; }
-  .privacy { font-size:.85rem; color:var(--muted); }
-  @media print { .no-print, .tools, .card.setup { display:none !important; } body { background:#fff; color:#000; } .card { break-inside:avoid; } }
+:root{--bg:#eef1f4;--card:#fff;--ink:#17212b;--mute:#566472;--line:#ccd4dc;--blue:#0b5cad;--warn:#fff3c4;--wink:#5c4300;--bad:#b3261e;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#11171d;--card:#1b232c;--ink:#e8edf2;--mute:#9fadba;--line:#344150;--blue:#63adf2;--warn:#3d3210;--wink:#ffe28a;--bad:#ff8a80;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:20px 14px 60px}
+h1{margin:0;font-size:2rem}h2{font-size:1.15rem;margin:0 0 10px}
+p{margin:6px 0}.mute{color:var(--mute);font-size:.92rem}
+section,.step{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-top:14px}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:9px 12px}
+input,select{width:100%}a{color:var(--blue)}
+button{cursor:pointer;font-weight:500}button:disabled{opacity:.45;cursor:default}
+.go{background:var(--blue);border-color:var(--blue);color:var(--card);font-weight:700;width:100%;margin-top:14px;padding:13px}
+#drop{display:block;border:2px dashed var(--line);border-radius:8px;padding:24px;text-align:center;cursor:pointer}
+#drop.over{border-color:var(--blue)}
+#file{position:absolute;opacity:0;width:1px}#drop:focus-within,button:focus-visible{outline:3px solid var(--blue)}
+video{width:100%;max-height:300px;margin-top:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:10px}
+progress{width:100%;height:12px;accent-color:var(--blue)}
+.err{color:var(--bad);font-weight:700;white-space:pre-wrap}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.step h3{margin:0 0 8px;display:flex;gap:10px;font-size:1.25rem}
+.step h3 b{color:var(--blue)}
+.step h3 span{flex:1}
+canvas{width:100%;height:auto;border-radius:6px;cursor:crosshair;touch-action:none}
+.step img{max-width:100%}
+[contenteditable]:hover,[contenteditable]:focus{outline:1px dashed var(--blue)}
+.caution{background:var(--warn);color:var(--wink);padding:8px 12px;border-radius:6px}
+.caution:empty:before{content:"Add a caution (optional)";opacity:.6}
+[hidden]{display:none!important}
+@media print{:root{--bg:#fff;--card:#fff;--ink:#000;--mute:#333;--line:#999;--blue:#000;--warn:#fff3c4;--wink:#000}main{padding:0}.noprint,.caution:empty{display:none!important}.step{break-inside:avoid}canvas{max-height:120mm;width:auto;max-width:100%}}
 </style>
 </head>
 <body>
 <main>
-  <h1>Video to Work Instruction</h1>
-  <p class="sub no-print">Pick a video from your computer. The tool writes the steps, picks the sharpest screenshot for each, and marks it with a circle and arrow.</p>
-
-  <section class="card setup no-print">
-    <label for="key">Gemini API key</label>
-    <input id="key" type="password" placeholder="Paste your key (starts with AIza...)" autocomplete="off">
-    <div class="hint">Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. It stays in this browser tab only and is never saved.</div>
-
-    <label for="file">Video file</label>
-    <input id="file" type="file" accept="video/*">
-    <video id="preview" controls playsinline muted hidden></video>
-
-    <div class="row">
-      <div>
-        <label for="model">Model</label>
-        <input id="model" type="text" value="gemini-2.5-flash">
-      </div>
-      <div>
-        <label for="lang">Write instructions in</label>
-        <input id="lang" type="text" value="English">
-      </div>
-      <div>
-        <label for="max">Max frames sent to AI</label>
-        <input id="max" type="number" value="90" min="20" max="200">
-      </div>
-    </div>
-
-    <p style="margin-top:16px"><button id="go" disabled>Create work instruction</button></p>
-    <progress id="bar" value="0" max="1" hidden></progress>
-    <p id="status"></p>
-    <p class="privacy">Privacy: your video file is never uploaded or stored by this site. To understand it, the page sends a set of small, low-resolution screenshots from the video directly to Google's Gemini API using your key. Check Google's terms for your API tier if the content is confidential.</p>
-  </section>
-
-  <div id="actions" class="actions no-print" hidden>
-    <button id="dlHtml">Download as HTML</button>
-    <button id="print" class="secondary">Print / Save as PDF</button>
-  </div>
-  <div id="results"></div>
+<h1>Work Instruction Maker</h1>
+<p class="mute noprint">Turn a video of a task into an illustrated instruction sheet.</p>
+<div class="noprint">
+<section>
+<h2>1. Paste your Gemini API key</h2>
+<input id="key" type="password" autocomplete="off" placeholder="API key" aria-label="Gemini API key">
+<p class="mute">Kept only until you close this tab. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a key</a></p>
+</section>
+<section>
+<h2>2. Choose your video</h2>
+<label id="drop"><input id="file" type="file" accept="video/*">Tap to choose, or drop a video here<br><span class="mute">MP4 (H.264), a few minutes long, works best</span></label>
+<video id="video" controls muted playsinline hidden></video>
+</section>
+<section>
+<h2>3. Create the instructions</h2>
+<p class="caution">Your video file stays on this device. Screenshots from it are sent to Google. For confidential work, check Google’s terms for your API tier and your company rules first.</p>
+<div class="grid"><label>Output language<input id="lang" value="English" list="langs"></label><datalist id="langs"><option>English<option>Japanese<option>Vietnamese<option>Khmer<option>Thai<option>Chinese<option>Indonesian</datalist></div>
+<details><summary>Advanced settings</summary>
+<div class="grid"><label>Model<input id="model" list="models" placeholder="Automatic (recommended)"></label><datalist id="models"></datalist><label>Maximum frames sent<input id="max" type="number" min="10" max="90" value="90"></label></div>
+</details>
+<button class="go" id="go">Create instructions</button>
+<div id="status" hidden><progress id="bar" max="100" value="0"></progress><p id="msg" role="status"></p></div>
+<p id="err" class="err" role="alert"></p>
+</section>
+</div>
+<div id="result" hidden>
+<p class="caution noprint"><b>Verify every step against the real process.</b> AI can pick the wrong moment, misplace the circle or miss details. Click text to edit it. Drag on a picture to redraw the circle.</p>
+<div class="row noprint"><button id="save">Download as HTML</button><button onclick="print()">Print / Save as PDF</button></div>
+<h2 id="doctitle" contenteditable style="margin-top:14px">Work instruction</h2>
+<div id="steps"></div>
+</div>
 </main>
-
-<canvas id="work" hidden></canvas>
-
 <script>
-(() => {
-  const $ = id => document.getElementById(id);
-  const video = $('preview'), work = $('work'), ctx = work.getContext('2d', { willReadFrequently: true });
-  let videoURL = null;
+const $=id=>document.getElementById(id),API='https://generativelanguage.googleapis.com/v1beta/';
+const video=$('video');let listed=[],working='',busy=false;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const fmt=t=>String(t/60|0).padStart(2,'0')+':'+String(t%60|0).padStart(2,'0');
+const progress=(p,m)=>{$('status').hidden=false;$('bar').value=p;$('msg').textContent=m};
 
-  const fmt = s => { s = Math.max(0, Math.round(s)); return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); };
-  const toSec = t => String(t).split(':').reduce((a, p) => a * 60 + parseFloat(p), 0);
+function load(f){
+  if(!f||busy)return;
+  URL.revokeObjectURL(video.src);video.src=URL.createObjectURL(f);video.hidden=false;
+  $('steps').textContent='';$('result').hidden=true;$('err').textContent='';
+}
+$('file').onchange=e=>load(e.target.files[0]);
+video.onerror=()=>$('err').textContent='This browser cannot play that video. Convert it to MP4 (H.264) and try again.';
+['dragover','dragleave','drop'].forEach(n=>$('drop').addEventListener(n,e=>{e.preventDefault();$('drop').classList.toggle('over',n==='dragover');if(n==='drop')load(e.dataTransfer.files[0])}));
 
-  function setStatus(msg, err=false) { const s = $('status'); s.textContent = msg; s.className = err ? 'err' : ''; }
-  function setProgress(v) { const b = $('bar'); b.hidden = v == null; if (v != null) b.value = v; }
+// Model discovery: ask Google which models this key can use.
+$('key').onchange=async()=>{
+  listed=[];working='';
+  try{
+    const r=await fetch(API+'models?pageSize=1000',{headers:{'x-goog-api-key':$('key').value.trim()}});
+    if(!r.ok)return;
+    listed=(await r.json()).models.filter(m=>m.supportedGenerationMethods?.includes('generateContent')).map(m=>m.name.replace('models/',''))
+      .filter(n=>n.startsWith('gemini')&&!/image|tts|audio|live|embed|robot|computer|omni/.test(n));
+    $('models').replaceChildren(...listed.map(n=>new Option(n,n)));
+  }catch{}
+};
 
-  $('file').addEventListener('change', e => {
-    const f = e.target.files[0];
-    if (!f) return;
-    if (videoURL) URL.revokeObjectURL(videoURL);
-    videoURL = URL.createObjectURL(f);   // stays on this computer
-    video.src = videoURL; video.hidden = false;
-    video.onloadedmetadata = () => { $('go').disabled = false; setStatus(`Video loaded (${fmt(video.duration)}).`); };
-    video.onerror = () => setStatus('This browser cannot read that video format. Try an MP4 (H.264).', true);
-  });
-
-  function seek(t) {
-    return new Promise(res => {
-      const h = () => { video.removeEventListener('seeked', h); res(); };
-      video.addEventListener('seeked', h);
-      video.currentTime = Math.min(Math.max(t, 0), Math.max(0, video.duration - 0.05));
-    });
+async function post(path,body){
+  const r=await fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':$('key').value.trim()},body:JSON.stringify(body),signal:AbortSignal.timeout(180000)});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw Object.assign(new Error(d.error?.message||'HTTP '+r.status),{status:r.status});
+  return d;
+}
+// Interactions API first; the older generateContent API is the backup.
+async function call(model,parts,schema){
+  try{
+    const d=await post('interactions',{model,store:false,input:parts.map(p=>p.img?{type:'image',mime_type:'image/jpeg',data:p.img}:{type:'text',text:p.text}),response_format:{type:'text',mime_type:'application/json',schema}});
+    return (d.steps||[]).filter(s=>s.type==='model_output').flatMap(s=>s.content||[]).map(c=>c.text||'').join('');
+  }catch(e){
+    if([401,403,429,503].includes(e.status)||/api key/i.test(e.message))throw e;
+    const d=await post(`models/${model}:generateContent`,{contents:[{parts:parts.map(p=>p.img?{inline_data:{mime_type:'image/jpeg',data:p.img}}:p)}],generationConfig:{responseMimeType:'application/json',responseJsonSchema:schema}});
+    return d.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('')||'';
   }
-
-  function drawFrame(maxW) {
-    const scale = Math.min(1, maxW / video.videoWidth);
-    work.width = Math.round(video.videoWidth * scale);
-    work.height = Math.round(video.videoHeight * scale);
-    ctx.drawImage(video, 0, 0, work.width, work.height);
-  }
-
-  const frameToB64 = (maxW, q) => { drawFrame(maxW); return work.toDataURL('image/jpeg', q).split(',')[1]; };
-
-  // Laplacian variance on a small grayscale copy: higher = sharper
-  function sharpness() {
-    drawFrame(320);
-    const { data, width: w, height: h } = ctx.getImageData(0, 0, work.width, work.height);
-    const g = new Float32Array(w * h);
-    for (let i = 0; i < w * h; i++) g[i] = 0.299*data[i*4] + 0.587*data[i*4+1] + 0.114*data[i*4+2];
-    let sum = 0, sum2 = 0, n = 0;
-    for (let y = 1; y < h-1; y++) for (let x = 1; x < w-1; x++) {
-      const i = y*w + x;
-      const l = 4*g[i] - g[i-1] - g[i+1] - g[i-w] - g[i+w];
-      sum += l; sum2 += l*l; n++;
-    }
-    const mean = sum / n;
-    return sum2 / n - mean*mean;
-  }
-
-  async function gemini(parts) {
-    const model = $('model').value.trim() || 'gemini-2.5-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const r = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': $('key').value.trim() },
-      body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json' } })
-    });
-    if (!r.ok) {
-      let msg = r.status + ' ' + r.statusText;
-      try { msg = (await r.json()).error.message; } catch {}
-      throw new Error(msg);
-    }
-    const j = await r.json();
-    const text = j.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
-    return JSON.parse(text.replace(/^```json|```$/g, '').trim());
-  }
-
-  async function getSteps(maxFrames) {
-    const dur = video.duration;
-    const interval = Math.max(1, dur / maxFrames);
-    const times = [];
-    for (let t = 0; t < dur; t += interval) times.push(t);
-
-    const parts = [{ text: `You are writing a factory work instruction. Below are screenshots taken from one video, each labelled with its time.
-Break the task into clear steps, one action per step. Write in ${$('lang').value || 'English'}.
-Return JSON only: a list of objects with keys:
-- "title": short step title (max 6 words)
-- "instruction": one or two imperative sentences for an operator
-- "timestamp": "MM:SS", the moment the key action is clearly visible (use the labelled times)
-- "highlight": what the operator must look at in the image (a part, tool or area)
-- "caution": safety or quality note, or "" if none
-Do not invent details (torque values, part numbers) that cannot be seen.` }];
-
-    for (let i = 0; i < times.length; i++) {
-      await seek(times[i]);
-      parts.push({ text: `Frame at ${fmt(times[i])}` });
-      parts.push({ inline_data: { mime_type: 'image/jpeg', data: frameToB64(512, 0.7) } });
-      setProgress(0.05 + 0.25 * (i / times.length));
-      setStatus(`Sampling video... ${i+1}/${times.length}`);
-    }
-    setStatus('AI is writing the steps...');
-    const steps = await gemini(parts);
-    return Array.isArray(steps) ? steps : (steps.steps || []);
-  }
-
-  async function bestFrameAt(sec) {
-    const fps = 25, win = 0.6, n = 12;
-    let best = { t: sec, score: -1 };
-    for (let i = 0; i < n; i++) {
-      const t = sec - win + (2 * win) * (i / (n - 1));
-      if (t < 0 || t > video.duration) continue;
-      await seek(t);
-      const s = sharpness();
-      if (s > best.score) best = { t, score: s };
-    }
-    await seek(best.t);
-    return best.t;
-  }
-
-  async function locate(highlight) {
-    const b64 = frameToB64(1024, 0.8);
-    try {
-      let r = await gemini([
-        { inline_data: { mime_type: 'image/jpeg', data: b64 } },
-        { text: `Find this in the image: "${highlight}". Return JSON only: {"box_2d": [ymin, xmin, ymax, xmax]} with values 0-1000. If it is not visible, return {"box_2d": null}.` }
-      ]);
-      if (Array.isArray(r)) r = r[0];
-      return r && r.box_2d;
-    } catch { return null; }
-  }
-
-  function annotate(canvas, box) {
-    if (!box || box.length !== 4) return;
-    const c = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
-    const [ymin, xmin, ymax, xmax] = box.map(v => v / 1000);
-    const x0 = xmin*w, x1 = xmax*w, y0 = ymin*h, y1 = ymax*h;
-    const cx = (x0+x1)/2, cy = (y0+y1)/2;
-    const r = Math.max(x1-x0, y1-y0) / 2 * 1.3 + 10;
-    const lw = Math.max(4, w / 250);
-    c.strokeStyle = '#e61e1e'; c.lineWidth = lw; c.lineCap = 'round';
-    c.beginPath(); c.arc(cx, cy, r, 0, Math.PI*2); c.stroke();
-    const L = r * 1.6, k = Math.SQRT1_2;
-    const sx = cx + (cx < w/2 ? L : -L) * k, sy = cy + (cy < h/2 ? L : -L) * k;
-    const ang = Math.atan2(cy - sy, cx - sx);
-    const tx = cx - r * Math.cos(ang), ty = cy - r * Math.sin(ang);
-    c.beginPath(); c.moveTo(sx, sy); c.lineTo(tx, ty); c.stroke();
-    const head = lw * 5;
-    for (const a of [ang + 2.6, ang - 2.6]) {
-      c.beginPath(); c.moveTo(tx, ty); c.lineTo(tx + head*Math.cos(a), ty + head*Math.sin(a)); c.stroke();
-    }
-  }
-
-  function esc(s) { return String(s ?? '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
-
-  function addCard(i, s, imgURL, timeLabel) {
-    const d = document.createElement('div');
-    d.className = 'card step';
-    d.innerHTML = `
-      <div><img alt="Step ${i}" src="${imgURL}"></div>
-      <div>
-        <h3>Step ${i}: <span contenteditable="true" class="t">${esc(s.title)}</span></h3>
-        <div contenteditable="true" class="ins">${esc(s.instruction)}</div>
-        ${s.caution ? `<div class="caution"><strong>Caution:</strong> <span contenteditable="true">${esc(s.caution)}</span></div>` : ''}
-        <div class="meta">Video time ${timeLabel}</div>
-        <div class="tools"><button class="secondary dl">Download image</button><button class="secondary rm">Remove step</button></div>
-      </div>`;
-    d.querySelector('.dl').onclick = () => {
-      const a = document.createElement('a'); a.href = imgURL; a.download = `step_${String(i).padStart(2,'0')}.jpg`; a.click();
-    };
-    d.querySelector('.rm').onclick = () => { d.remove(); renumber(); };
-    $('results').appendChild(d);
-  }
-
-  function renumber() {
-    [...document.querySelectorAll('#results .step')].forEach((d, idx) => {
-      d.querySelector('h3').firstChild.textContent = `Step ${idx+1}: `;
-    });
-  }
-
-  $('go').addEventListener('click', async () => {
-    if (!$('key').value.trim()) return setStatus('Please paste your Gemini API key first.', true);
-    $('go').disabled = true; $('results').innerHTML = ''; $('actions').hidden = true;
-    try {
-      const steps = await getSteps(Math.min(200, Math.max(20, +$('max').value || 90)));
-      if (!steps.length) throw new Error('The AI returned no steps. Try again or use a clearer video.');
-
-      for (let i = 0; i < steps.length; i++) {
-        const s = steps[i];
-        setStatus(`Step ${i+1}/${steps.length}: choosing the sharpest frame...`);
-        setProgress(0.3 + 0.7 * (i / steps.length));
-        const t = await bestFrameAt(toSec(s.timestamp) || 0);
-        setStatus(`Step ${i+1}/${steps.length}: marking the key part...`);
-        const box = await locate(s.highlight || s.title);
-
-        drawFrame(1280);                       // full-quality frame for the final image
-        annotate(work, box);
-        addCard(i + 1, s, work.toDataURL('image/jpeg', 0.9), s.timestamp);
+}
+// If a model is retired, blocked or busy, move to the next one automatically.
+async function ask(parts,schema){
+  const queue=[working,$('model').value.trim().replace('models/',''),'gemini-3.5-flash-lite','gemini-flash-latest','gemini-flash-lite-latest',...listed.filter(n=>n.includes('flash')).reverse(),...[...listed].reverse()].filter(Boolean);
+  const tried=new Set();let last;
+  while(queue.length&&tried.size<6){
+    const m=queue.shift();if(tried.has(m))continue;tried.add(m);
+    for(let n=0;n<3;n++){
+      try{
+        const out=JSON.parse((await call(m,parts,schema)).replace(/^```json|```$/g,''));
+        working=m;return out;
+      }catch(e){
+        last=e;
+        if(e.status===401||/api key/i.test(e.message))throw new Error('Google rejected the API key. Check that you pasted all of it.');
+        if([429,500,503].includes(e.status)&&n<2){$('msg').textContent='Google is busy or you hit a rate limit. Retrying…';await sleep(20000*(n+1));continue}
+        const hint=e.message.match(/use (?:models\/)?(gemini[\w.-]*\w)/i);if(hint)queue.unshift(hint[1]);
+        break;
       }
-      setProgress(1); setStatus('Done. Click any text to edit it, and check every step against the real process.');
-      $('actions').hidden = false;
-    } catch (e) {
-      setProgress(null); setStatus('Error: ' + e.message, true);
-    } finally {
-      $('go').disabled = false;
     }
+    if(working===m)working='';
+  }
+  throw new Error('No model could complete the request. Last error from Google: '+last.message);
+}
+
+function seek(t){
+  t=Math.max(0,Math.min(t,video.duration-.05));
+  return new Promise((ok,no)=>{
+    if(Math.abs(video.currentTime-t)<.001&&video.readyState>1)return ok();
+    const timer=setTimeout(()=>no(new Error('The video stopped responding. Keep this tab open, or convert the video to MP4 (H.264).')),10000);
+    video.onseeked=()=>{clearTimeout(timer);ok()};video.currentTime=t;
   });
+}
+function grab(width){
+  const c=document.createElement('canvas'),w=Math.min(width,video.videoWidth);
+  c.width=w;c.height=Math.round(video.videoHeight*w/video.videoWidth);
+  c.getContext('2d').drawImage(video,0,0,c.width,c.height);return c;
+}
+const b64=c=>c.toDataURL('image/jpeg',.7).split(',')[1];
+function sharpness(){
+  const c=grab(200),w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data;
+  const g=i=>d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114;
+  let s=0,q=0,n=0;
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,v=g(i-1)+g(i+1)+g(i-w)+g(i+w)-4*g(i);s+=v;q+=v*v;n++}
+  return q/n-(s/n)**2;
+}
+const str={type:'string'};
+const obj=p=>({type:'object',properties:p,required:Object.keys(p)});
 
-  $('print').onclick = () => window.print();
+$('go').onclick=async()=>{
+  $('err').textContent='';
+  if(!$('key').value.trim())return $('err').textContent='Paste your API key in step 1.';
+  if(!video.videoWidth||!isFinite(video.duration))return $('err').textContent='Choose a playable video in step 2.';
+  busy=true;$('go').disabled=$('file').disabled=true;video.pause();video.controls=false;
+  $('steps').textContent='';$('result').hidden=true;
+  try{
+    if(!listed.length)await $('key').onchange();
+    const dur=video.duration,count=Math.max(10,Math.min(90,+$('max').value||90,Math.ceil(dur)));
+    const parts=[{text:`These are timed frames from one factory task video, ${fmt(dur)} long. List the work steps in order. Write title, instruction (imperative, 1-2 sentences), highlight (the part the operator must look at) and caution (safety or quality note, or empty string) in ${$('lang').value}. timestamp is MM:SS. Describe only what is visible. Never invent torque values, part numbers, measurements or tool sizes.`}];
+    for(let i=0;i<count;i++){
+      const t=(i+.5)*dur/count;await seek(t);
+      parts.push({text:'Time '+fmt(t)},{img:b64(grab(512))});
+      progress(30*i/count,`Reading video: frame ${i+1} of ${count}`);
+    }
+    progress(35,'Writing the steps… this can take a minute');
+    const {steps}=await ask(parts,obj({steps:{type:'array',items:obj({title:str,instruction:str,timestamp:str,highlight:str,caution:str})}}));
+    if(!steps?.length)throw new Error('No steps were found. Try a clearer or shorter video.');
+    for(const [i,s] of steps.entries()){
+      progress(40+60*i/steps.length,`Picking the picture for step ${i+1} of ${steps.length}`);
+      await addStep(s);
+    }
+    progress(100,'Done. Check each step below.');
+  }catch(e){$('err').textContent=e.name==='TypeError'?'Could not process the request. Check your internet connection. ('+e.message+')':e.message}
+  busy=false;$('go').disabled=$('file').disabled=false;video.controls=true;
+};
 
-  $('dlHtml').onclick = () => {
-    const body = $('results').innerHTML.replace(/<div class="tools">[\s\S]*?<\/div>/g, '').replace(/contenteditable="true"/g, '');
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Work Instruction</title><style>
-      body{font-family:system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#1c1f24}
-      .step{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;border:1px solid #ddd;border-radius:10px;padding:14px;margin-bottom:14px;break-inside:avoid}
-      img{width:100%;border-radius:8px}.caution{background:#fff4e5;padding:6px 10px;border-radius:8px;margin-top:8px}.meta{color:#667085;font-size:.8rem;margin-top:8px}
-      h3{margin:0 0 6px}</style></head><body><h1>Work Instruction</h1>${body}</body></html>`;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-    a.download = 'work_instruction.html'; a.click();
+async function addStep(s){
+  const at=String(s.timestamp).split(':').reduce((a,b)=>a*60+ +b,0)||0;
+  const shots=[];
+  for(let i=0;i<12;i++){const t=Math.max(0,Math.min(at-.6+i*1.2/11,video.duration-.05));await seek(t);shots.push({t,score:sharpness()})}
+  const best=shots.sort((a,b)=>b.score-a.score).slice(0,4);
+  const parts=[{text:`Step: ${s.title}. ${s.instruction} Key part: ${s.highlight}. From the numbered frames, pick the one where the key part is clearest and least blocked by hands. Return its number as best, and box_2d [ymin,xmin,ymax,xmax] (0-1000) around the key part in that frame, or an empty array if it is not visible.`}];
+  for(const [i,b] of best.entries()){await seek(b.t);parts.push({text:'Frame '+i},{img:b64(grab(768))})}
+  let pick={best:0,box_2d:[]};
+  try{pick=await ask(parts,obj({best:{type:'integer'},box_2d:{type:'array',items:{type:'number'}}}))}
+  catch(e){$('err').textContent='Some circles could not be placed; drag on those pictures to add them. '+e.message}
+  let time=(best[pick.best]||best[0]).t,box=pick.box_2d,frame;
+
+  const card=document.createElement('article');card.className='step';
+  card.innerHTML='<h3><b></b><span contenteditable></span></h3><canvas></canvas><p contenteditable></p><p class="caution" contenteditable></p><p class="mute"></p><div class="row noprint"><button>Earlier frame</button><button>Later frame</button><button>Use video’s current time</button><button>Remove circle</button><button>Download image</button><button>Remove step</button></div>';
+  const [title,text,caution,stamp]=['span','p','.caution','.mute'].map(q=>card.querySelector(q));
+  title.textContent=s.title;text.textContent=s.instruction;caution.textContent=s.caution;
+  const canvas=card.querySelector('canvas'),g=canvas.getContext('2d');
+  const draw=()=>{
+    canvas.width=frame.width;canvas.height=frame.height;g.drawImage(frame,0,0);
+    if(box?.length!==4)return;
+    const W=canvas.width,H=canvas.height,[y1,x1,y2,x2]=box.map((v,i)=>v/1000*(i%2?W:H));
+    const x=(x1+x2)/2,y=(y1+y2)/2,rx=Math.max((x2-x1)*.6,W*.03),ry=Math.max((y2-y1)*.6,W*.03);
+    const a=Math.atan2(y-H/2,x-W/2||1)+Math.PI; // arrow comes from the image centre side
+    const ex=x+Math.cos(a)*rx,ey=y+Math.sin(a)*ry,L=W*.13,sx=ex+Math.cos(a)*L,sy=ey+Math.sin(a)*L,hd=W*.035;
+    g.strokeStyle=g.fillStyle='#e5231b';g.lineWidth=Math.max(4,W*.007);
+    g.beginPath();g.ellipse(x,y,rx,ry,0,0,7);g.stroke();
+    g.beginPath();g.moveTo(sx,sy);g.lineTo(ex+Math.cos(a)*hd*.7,ey+Math.sin(a)*hd*.7);g.stroke();
+    g.beginPath();g.moveTo(ex,ey);for(const k of[-.45,.45])g.lineTo(ex+Math.cos(a+k)*hd,ey+Math.sin(a+k)*hd);g.fill();
   };
-})();
+  const show=async t=>{await seek(t);time=video.currentTime;frame=grab(1920);stamp.textContent='Video time '+fmt(time);draw()};
+  const move=async(t,keep)=>{if(busy)return;busy=true;video.pause();try{if(!keep)box=[];await show(t)}catch(e){$('err').textContent=e.message}busy=false};
+  const [prev,next,now,clear,dl,del]=card.querySelectorAll('button');
+  prev.onclick=()=>move(time-.2,true);next.onclick=()=>move(time+.2,true);now.onclick=()=>move(video.currentTime);
+  clear.onclick=()=>{box=[];draw()};
+  dl.onclick=()=>save(canvas.toDataURL('image/png'),`step-${[...$('steps').children].indexOf(card)+1}.png`);
+  del.onclick=()=>{if(del.dataset.sure){card.remove();number()}else{del.dataset.sure=1;del.textContent='Tap again to remove'}};
+  let start;
+  const point=e=>{const r=canvas.getBoundingClientRect();return[(e.clientX-r.left)/r.width*1000,(e.clientY-r.top)/r.height*1000]};
+  canvas.onpointerdown=e=>{start=point(e);canvas.setPointerCapture(e.pointerId)};
+  canvas.onpointerup=e=>{if(!start)return;const [x,y]=point(e),[a,b]=start;box=[Math.min(y,b),Math.min(x,a),Math.max(y,b),Math.max(x,a)];start=null;draw()};
+  await show(time);
+  $('steps').append(card);$('result').hidden=false;number();
+}
+function number(){[...$('steps').children].forEach((c,i)=>c.querySelector('b').textContent=i+1)}
+function save(href,name){const a=document.createElement('a');a.href=href;a.download=name;a.click()}
+$('save').onclick=()=>{
+  const doc=$('result').cloneNode(true),live=$('steps').querySelectorAll('canvas');
+  doc.querySelectorAll('canvas').forEach((c,i)=>{const im=new Image();im.src=live[i].toDataURL('image/jpeg',.92);c.replaceWith(im)});
+  doc.querySelectorAll('.noprint').forEach(e=>e.remove());
+  doc.querySelectorAll('[contenteditable]').forEach(e=>e.removeAttribute('contenteditable'));
+  const html=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${document.querySelector('style').textContent}</style><main>${doc.innerHTML}</main>`;
+  const url=URL.createObjectURL(new Blob([html],{type:'text/html'}));save(url,'work-instruction.html');setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
 </script>
 </body>
 </html>
