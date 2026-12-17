@@ -69,7 +69,9 @@ button[aria-pressed=true]{background:var(--blue);color:var(--card)}
 </section>
 <section>
 <h2>2. Create the instructions</h2>
-<p class="caution">Your video file stays on this device. Screenshots from it are sent to Google. For confidential work, check Google’s terms for your API tier and your company rules first.</p>
+<p class="caution">Your video file stays on this device. Screenshots, and its audio or your subtitles if used, are sent to Google. For confidential work, check Google’s terms for your API tier and your company rules first.</p>
+<label><input type="checkbox" id="audio" checked style="width:auto"> Use the voice in the video (sends the audio to Google)</label>
+<label>Or upload subtitles (.srt, .vtt, .txt), used instead of the audio<input id="subs" type="file" accept=".srt,.vtt,.txt"></label>
 <label>What is this task? (optional, helps the AI)<input id="context" placeholder="Example: fastening a bracket plate with screws"></label>
 <details><summary>Advanced settings</summary>
 <label>Maximum frames sent<input id="max" type="number" min="10" max="90" value="90"></label>
@@ -85,19 +87,21 @@ button[aria-pressed=true]{background:var(--blue);color:var(--card)}
 <div class="row noprint"><button id="save">Download as HTML</button><button onclick="print()">Print / Save as PDF</button></div>
 <h2 id="doctitle" contenteditable style="margin-top:14px">Work instruction / <span lang="ja">作業手順書</span></h2>
 <p class="mute noprint" id="analysis"></p>
+<details class="noprint"><summary class="mute">What the AI heard or read</summary><p id="heard" class="mute" style="white-space:pre-wrap"></p></details>
 <div id="steps"></div>
 </div>
 </div>
 </main>
 <script>
 const $=id=>document.getElementById(id),API='https://generativelanguage.googleapis.com/v1beta/';
-const video=$('video');let listed=[],working='',busy=false;
+const video=$('video');let videoFile;let listed=[],working='',busy=false;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const fmt=t=>String(t/60|0).padStart(2,'0')+':'+String(t%60|0).padStart(2,'0');
 const progress=(p,m)=>{$('status').hidden=false;$('bar').value=p;$('msg').textContent=m};
 
 function load(f){
   if(!f||busy)return;
+  if(videoFile)$('subs').value='';videoFile=f;
   URL.revokeObjectURL(video.src);video.src=URL.createObjectURL(f);video.hidden=false;
   $('steps').textContent='';$('result').hidden=true;$('err').textContent='';todo=[];$('resume').hidden=$('newkey').hidden=true;
 }
@@ -156,11 +160,11 @@ async function post(path,body){
 // Interactions API first; the older generateContent API is the backup.
 async function call(model,parts,schema){
   try{
-    const d=await post('interactions',{model,store:false,input:parts.map(p=>p.img?{type:'image',mime_type:'image/jpeg',data:p.img}:{type:'text',text:p.text}),response_format:{type:'text',mime_type:'application/json',schema}});
+    const d=await post('interactions',{model,store:false,input:parts.map(p=>p.img?{type:'image',mime_type:'image/jpeg',data:p.img}:p.audio?{type:'audio',mime_type:'audio/wav',data:p.audio}:{type:'text',text:p.text}),response_format:{type:'text',mime_type:'application/json',schema}});
     return (d.steps||[]).filter(s=>s.type==='model_output').flatMap(s=>s.content||[]).map(c=>c.text||'').join('');
   }catch(e){
     if([401,403,429,503].includes(e.status)||/api key/i.test(e.message))throw e;
-    const d=await post(`models/${model}:generateContent`,{contents:[{parts:parts.map(p=>p.img?{inline_data:{mime_type:'image/jpeg',data:p.img}}:p)}],generationConfig:{responseMimeType:'application/json',responseJsonSchema:schema}});
+    const d=await post(`models/${model}:generateContent`,{contents:[{parts:parts.map(p=>p.img?{inline_data:{mime_type:'image/jpeg',data:p.img}}:p.audio?{inline_data:{mime_type:'audio/wav',data:p.audio}}:p)}],generationConfig:{responseMimeType:'application/json',responseJsonSchema:schema}});
     return d.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('')||'';
   }
 }
@@ -201,6 +205,18 @@ function grab(width){
   c.getContext('2d').drawImage(video,0,0,c.width,c.height);return c;
 }
 const b64=c=>c.toDataURL('image/jpeg',.7).split(',')[1];
+// Pull the audio out in the browser as small 16 kHz mono WAV.
+async function readAudio(file){
+  const ctx=new AudioContext();
+  let buf;try{buf=await ctx.decodeAudioData(await file.arrayBuffer())}finally{ctx.close()}
+  const off=new OfflineAudioContext(1,Math.ceil(buf.duration*16000),16000),src=off.createBufferSource();
+  src.buffer=buf;src.connect(off.destination);src.start();
+  const d=(await off.startRendering()).getChannelData(0),v=new DataView(new ArrayBuffer(44+d.length*2));
+  const text=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+  text(0,'RIFF');v.setUint32(4,36+d.length*2,true);text(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,16000,true);v.setUint32(28,32000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);text(36,'data');v.setUint32(40,d.length*2,true);
+  d.forEach((x,i)=>v.setInt16(44+i*2,Math.max(-1,Math.min(1,x))*32767,true));
+  return new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.readAsDataURL(new Blob([v]))});
+}
 function sharpness(){
   const c=grab(200),w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data;
   const g=i=>d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114;
@@ -241,25 +257,36 @@ $('go').onclick=()=>{
       progress(30*i/count,`Reading video: frame ${i+1} of ${count}`);
     }
     const about=`Frames in time order from one factory task video lasting ${dur.toFixed(1)} seconds. User's description: ${$('context').value.trim()||'none'}. All times are in seconds.`;
+    const speech=[];let note='';
+    const file=$('subs').files[0];
+    if(file){speech.push({text:'Subtitles of the narration:\n'+await file.text()});note='Used your subtitles.'}
+    else if($('audio').checked){
+      progress(31,'Reading the audio…');
+      try{
+        if(dur>600)throw 0;
+        speech.push({text:'Audio narration of the whole video:'},{audio:await readAudio(videoFile)});note='Used the video’s audio.';
+      }catch{note='The audio could not be used (no audio track, unsupported format or longer than 10 minutes). Upload subtitles instead.'}
+    }
     const num={type:'number'},list=p=>({type:'array',items:obj(p)});
 
     progress(32,'Process engineer is studying the whole video…');
-    const brief={text:`You are a senior process engineer. ${about} Study ALL frames from first to last before answering. Say what the process is, then split the entire video, from 0 to ${dur.toFixed(1)}, into phases by what changes: the action, tool, part or position. Follow hands, tools and parts between frames. A repeated action (such as screw after screw) is ONE phase with repeats set to the count you can see. Never invent anything.`};
-    const schema=obj({process:str,phases:list({start:num,end:num,action:str,repeats:{type:'integer'}})});
-    let plan=await ask([brief,...frames],schema);
+    const brief={text:`You are a senior process engineer. ${about} Study ALL frames from first to last before answering. Say what the process is, then split the entire video, from 0 to ${dur.toFixed(1)}, into phases by what changes: the action, tool, part or position. Follow hands, tools and parts between frames. A repeated action (such as screw after screw) is ONE phase with repeats set to the count you can see. The narration or subtitles, when given, explain the process: use them as the main source for what is done, in what order and why, and match them to the frames. Put what was said, with times, in narration (empty array if none). It may be in any language. Never invent anything.`};
+    const schema=obj({process:str,phases:list({start:num,end:num,action:str,repeats:{type:'integer'}}),narration:list({start:num,end:num,said:str})});
+    let plan=await ask([brief,...speech,...frames],schema);
     const reach=p=>Math.max(0,...(p.phases||[]).map(x=>x.end));
     if(reach(plan)<dur*.85){
       progress(36,'Checking the part of the video that was missed…');
-      const again=await ask([brief,{text:`A first attempt stopped at ${reach(plan)} seconds. Cover the video to the very end.`},...frames],schema);
+      const again=await ask([brief,{text:`A first attempt stopped at ${reach(plan)} seconds. Cover the video to the very end.`},...speech,...frames],schema);
       if(reach(again)>reach(plan))plan=again;
     }
 
     progress(38,'Technical writer is writing the steps…');
-    let {steps}=await ask([{text:`You are a technical writer of factory work instructions. ${about} A process engineer's analysis: ${JSON.stringify(plan)}. Check it against the frames and write the steps in time order, covering the whole video. One step per distinct operation; never write two steps that say the same thing, and merge repeated actions into one step. For each: title, instruction (imperative, 1-2 sentences, naming the specific action and part), highlight (the small spot to look at), caution (safety or quality note, or empty string), in English; title_ja, instruction_ja, caution_ja with the same content in natural Japanese work-instruction style; timestamp = the second that shows the step best. Never invent torque values, part numbers, measurements or tool sizes.`},...frames],
+    let {steps}=await ask([{text:`You are a technical writer of factory work instructions. ${about} A process engineer's analysis: ${JSON.stringify(plan)}. Its narration field is what the speaker explains: follow it for step order, details and cautions, including values only if they were actually said or written there. Check it against the frames and write the steps in time order, covering the whole video. One step per distinct operation; never write two steps that say the same thing, and merge repeated actions into one step. For each: title, instruction (imperative, 1-2 sentences, naming the specific action and part), highlight (the small spot to look at), caution (safety or quality note, or empty string), in English; title_ja, instruction_ja, caution_ja with the same content in natural Japanese work-instruction style; timestamp = the second that shows the step best. Never invent torque values, part numbers, measurements or tool sizes; use one only if the narration states it.`},...speech,...frames],
       obj({steps:list({title:str,instruction:str,timestamp:num,highlight:str,caution:str,title_ja:str,instruction_ja:str,caution_ja:str})}));
     const key=x=>x.instruction.toLowerCase().replace(/\W/g,'');
     steps=(steps||[]).filter((x,i,a)=>!i||key(x)!==key(a[i-1])).sort((a,b)=>a.timestamp-b.timestamp);
     if(!steps.length)throw new Error('No steps were found. Try a clearer or shorter video.');
+    $('heard').textContent=[note,...(plan.narration||[]).map(n=>fmt(n.start)+' '+n.said)].join('\n');
     $('analysis').textContent=`Process: ${plan.process} Analysis covers up to ${fmt(Math.min(reach(plan),dur))} of ${fmt(dur)}. Step pictures run from ${fmt(steps[0].timestamp)} to ${fmt(steps.at(-1).timestamp)}.`;
     todo=[...steps];total=todo.length;await finish();
   });
