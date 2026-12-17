@@ -34,6 +34,7 @@ canvas{width:100%;height:auto;border-radius:6px;cursor:crosshair;touch-action:no
 [contenteditable]:hover,[contenteditable]:focus{outline:1px dashed var(--blue)}
 .caution{background:var(--warn);color:var(--wink);padding:8px 12px;border-radius:6px}
 .caution:empty:before{content:"Add a caution (optional)";opacity:.6}
+#usage{position:sticky;top:0;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-top:10px}.line{display:flex;justify-content:space-between;align-items:center;gap:8px}
 [hidden]{display:none!important}
 @media print{:root{--bg:#fff;--card:#fff;--ink:#000;--mute:#333;--line:#999;--blue:#000;--warn:#fff3c4;--wink:#000}main{padding:0}.noprint,.caution:empty{display:none!important}.step{break-inside:avoid}canvas{max-height:120mm;width:auto;max-width:100%}}
 </style>
@@ -42,19 +43,30 @@ canvas{width:100%;height:auto;border-radius:6px;cursor:crosshair;touch-action:no
 <main>
 <h1>Work Instruction Maker</h1>
 <p class="mute noprint">Turn a video of a task into an illustrated instruction sheet.</p>
+<section id="login" class="noprint">
+<h2>Sign in with your Gemini API key</h2>
+<input id="key" type="password" autocomplete="off" placeholder="API key" aria-label="Gemini API key">
+<p class="mute">Kept only until you close or refresh this tab. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a key</a></p>
+<button class="go" id="enter">Continue</button>
+<p id="loginerr" class="err" role="alert"></p>
+</section>
+<div id="app" hidden>
+<div id="usage" class="noprint">
+<div class="line"><b id="left"></b><button id="out">Change key</button></div>
+<progress id="quota" max="100" value="0" aria-label="Daily requests remaining"></progress>
+<p class="mute" id="detail"></p>
+<details><summary class="mute">Set my daily request limit</summary>
+<input id="limit" type="number" min="1" placeholder="Requests per day" aria-label="Daily request limit">
+<p class="mute">Find it for this model in <a href="https://aistudio.google.com/rate-limit" target="_blank" rel="noopener">AI Studio rate limits</a>. The count covers this app in this browser only and resets at midnight Pacific time.</p></details>
+</div>
 <div class="noprint">
 <section>
-<h2>1. Paste your Gemini API key</h2>
-<input id="key" type="password" autocomplete="off" placeholder="API key" aria-label="Gemini API key">
-<p class="mute">Kept only until you close this tab. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a key</a></p>
-</section>
-<section>
-<h2>2. Choose your video</h2>
+<h2>1. Choose your video</h2>
 <label id="drop"><input id="file" type="file" accept="video/*">Tap to choose, or drop a video here<br><span class="mute">MP4 (H.264), a few minutes long, works best</span></label>
 <video id="video" controls muted playsinline hidden></video>
 </section>
 <section>
-<h2>3. Create the instructions</h2>
+<h2>2. Create the instructions</h2>
 <p class="caution">Your video file stays on this device. Screenshots from it are sent to Google. For confidential work, check Google’s terms for your API tier and your company rules first.</p>
 <div class="grid"><label>Output language<input id="lang" value="English" list="langs"></label><datalist id="langs"><option>English<option>Japanese<option>Vietnamese<option>Khmer<option>Thai<option>Chinese<option>Indonesian</datalist></div>
 <details><summary>Advanced settings</summary>
@@ -63,6 +75,7 @@ canvas{width:100%;height:auto;border-radius:6px;cursor:crosshair;touch-action:no
 <button class="go" id="go">Create instructions</button>
 <div id="status" hidden><progress id="bar" max="100" value="0"></progress><p id="msg" role="status"></p></div>
 <p id="err" class="err" role="alert"></p>
+<div class="row"><button id="newkey" hidden>Enter a new API key</button><button id="resume" hidden>Continue remaining steps</button></div>
 </section>
 </div>
 <div id="result" hidden>
@@ -70,6 +83,7 @@ canvas{width:100%;height:auto;border-radius:6px;cursor:crosshair;touch-action:no
 <div class="row noprint"><button id="save">Download as HTML</button><button onclick="print()">Print / Save as PDF</button></div>
 <h2 id="doctitle" contenteditable style="margin-top:14px">Work instruction</h2>
 <div id="steps"></div>
+</div>
 </div>
 </main>
 <script>
@@ -82,28 +96,56 @@ const progress=(p,m)=>{$('status').hidden=false;$('bar').value=p;$('msg').textCo
 function load(f){
   if(!f||busy)return;
   URL.revokeObjectURL(video.src);video.src=URL.createObjectURL(f);video.hidden=false;
-  $('steps').textContent='';$('result').hidden=true;$('err').textContent='';
+  $('steps').textContent='';$('result').hidden=true;$('err').textContent='';todo=[];$('resume').hidden=$('newkey').hidden=true;
 }
 $('file').onchange=e=>load(e.target.files[0]);
 video.onerror=()=>$('err').textContent='This browser cannot play that video. Convert it to MP4 (H.264) and try again.';
 ['dragover','dragleave','drop'].forEach(n=>$('drop').addEventListener(n,e=>{e.preventDefault();$('drop').classList.toggle('over',n==='dragover');if(n==='drop')load(e.dataTransfer.files[0])}));
 
-// Model discovery: ask Google which models this key can use.
-$('key').onchange=async()=>{
-  listed=[];working='';
-  try{
-    const r=await fetch(API+'models?pageSize=1000',{headers:{'x-goog-api-key':$('key').value.trim()}});
-    if(!r.ok)return;
-    listed=(await r.json()).models.filter(m=>m.supportedGenerationMethods?.includes('generateContent')).map(m=>m.name.replace('models/',''))
-      .filter(n=>n.startsWith('gemini')&&!/image|tts|audio|live|embed|robot|computer|omni/.test(n));
-    $('models').replaceChildren(...listed.map(n=>new Option(n,n)));
-  }catch{}
+// Model discovery: ask Google which models this key can use. Also checks the key.
+async function loadModels(){
+  const r=await fetch(API+'models?pageSize=1000',{headers:{'x-goog-api-key':$('key').value.trim()}});
+  if(!r.ok)throw new Error('Google did not accept this key (HTTP '+r.status+'). Check it and try again.');
+  listed=(await r.json()).models.filter(m=>m.supportedGenerationMethods?.includes('generateContent')).map(m=>m.name.replace('models/',''))
+    .filter(n=>n.startsWith('gemini')&&!/image|tts|audio|live|embed|robot|computer|omni/.test(n));
+  $('models').replaceChildren(...listed.map(n=>new Option(n,n)));
+}
+let oldKey='',todo=[],total=0;
+$('enter').onclick=async()=>{
+  if(!$('key').value.trim())return $('loginerr').textContent='Paste your API key first.';
+  $('enter').disabled=true;$('loginerr').textContent='';
+  try{await loadModels();
+    if(oldKey&&oldKey!==$('key').value.trim()){store.used={};last='';$('err').textContent='';$('newkey').hidden=true}
+    oldKey=$('key').value.trim();$('login').hidden=true;$('app').hidden=false;usage()}
+  catch(e){$('loginerr').textContent=e.name==='TypeError'?'Could not reach Google. Check your internet connection.':e.message}
+  $('enter').disabled=false;
 };
+$('key').onkeydown=e=>{if(e.key==='Enter')$('enter').click()};
+$('out').onclick=()=>{if(busy)return;$('key').value='';listed=[];working='';$('app').hidden=true;$('login').hidden=false};
+
+// Usage counter. Only counts and limits are saved, never the key.
+const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date());
+let store={day:'',used:{},limits:{}},last='';
+try{store=JSON.parse(localStorage.getItem('wim-usage'))||store}catch{}
+const current=()=>last||$('model').value.trim().replace('models/','')||'gemini-3.5-flash-lite';
+function usage(model,tokens){
+  if(store.day!==today()){store.day=today();store.used={}}
+  if(model){last=model;const u=store.used[model]||={n:0,t:0};u.n++;u.t+=tokens}
+  try{localStorage.setItem('wim-usage',JSON.stringify(store))}catch{}
+  const m=current(),u=store.used[m]||{n:0,t:0},max=store.limits[m];
+  const pct=max?Math.max(0,100*(max-u.n)/max):0;
+  $('left').textContent=max?`API remaining today: ${Math.round(pct)}% (about ${Math.max(0,max-u.n)} of ${max} requests)`:`API used today: ${u.n} requests`;
+  $('quota').hidden=!max;$('quota').value=pct;
+  $('detail').textContent=`${m}: ${u.n} requests, ${u.t.toLocaleString()} tokens used`;
+  if(document.activeElement!==$('limit'))$('limit').value=max||'';
+}
+$('limit').oninput=()=>{store.limits[current()]=+$('limit').value||0;usage()};
 
 async function post(path,body){
   const r=await fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':$('key').value.trim()},body:JSON.stringify(body),signal:AbortSignal.timeout(180000)});
   const d=await r.json().catch(()=>({}));
-  if(!r.ok)throw Object.assign(new Error(d.error?.message||'HTTP '+r.status),{status:r.status});
+  if(!r.ok)throw Object.assign(new Error(d.error?.message||'HTTP '+r.status),{status:r.status,daily:/PerDay|per day|limit: 0\b/i.test(JSON.stringify(d.error||''))});
+  usage(body.model||path.split(/[\/:]/)[1],d.usage?.total_tokens??d.usageMetadata?.totalTokenCount??0);
   return d;
 }
 // Interactions API first; the older generateContent API is the backup.
@@ -120,7 +162,7 @@ async function call(model,parts,schema){
 // If a model is retired, blocked or busy, move to the next one automatically.
 async function ask(parts,schema){
   const queue=[working,$('model').value.trim().replace('models/',''),'gemini-3.5-flash-lite','gemini-flash-latest','gemini-flash-lite-latest',...listed.filter(n=>n.includes('flash')).reverse(),...[...listed].reverse()].filter(Boolean);
-  const tried=new Set();let last;
+  const tried=new Set();let last,blocked=false;
   while(queue.length&&tried.size<6){
     const m=queue.shift();if(tried.has(m))continue;tried.add(m);
     for(let n=0;n<3;n++){
@@ -128,16 +170,16 @@ async function ask(parts,schema){
         const out=JSON.parse((await call(m,parts,schema)).replace(/^```json|```$/g,''));
         working=m;return out;
       }catch(e){
-        last=e;
-        if(e.status===401||/api key/i.test(e.message))throw new Error('Google rejected the API key. Check that you pasted all of it.');
-        if([429,500,503].includes(e.status)&&n<2){$('msg').textContent='Google is busy or you hit a rate limit. Retrying…';await sleep(20000*(n+1));continue}
+        last=e;if(e.status===429||e.status===403)blocked=true;
+        if(e.status===401||/api key/i.test(e.message))throw Object.assign(new Error('Google rejected this API key. Enter another one.'),{keyProblem:true});
+        if([429,500,503].includes(e.status)&&!e.daily&&n<2){$('msg').textContent='Google is busy or you hit a rate limit. Retrying…';await sleep(20000*(n+1));continue}
         const hint=e.message.match(/use (?:models\/)?(gemini[\w.-]*\w)/i);if(hint)queue.unshift(hint[1]);
         break;
       }
     }
     if(working===m)working='';
   }
-  throw new Error('No model could complete the request. Last error from Google: '+last.message);
+  throw Object.assign(new Error((blocked?'This API key has reached its limit or cannot be used. Enter a new key, or try again later. ':'No model could complete the request. ')+'Google said: '+last.message),{keyProblem:blocked});
 }
 
 function seek(t){
@@ -164,14 +206,28 @@ function sharpness(){
 const str={type:'string'};
 const obj=p=>({type:'object',properties:p,required:Object.keys(p)});
 
-$('go').onclick=async()=>{
+async function work(task){
+  busy=true;$('go').disabled=$('file').disabled=$('out').disabled=true;video.pause();video.controls=false;
+  $('err').textContent='';$('newkey').hidden=$('resume').hidden=true;
+  try{await task()}
+  catch(e){$('err').textContent=e.name==='TypeError'?'Could not process the request. Check your internet connection. ('+e.message+')':e.message;$('newkey').hidden=!e.keyProblem}
+  busy=false;$('go').disabled=$('file').disabled=$('out').disabled=false;video.controls=true;$('resume').hidden=!todo.length;
+}
+async function finish(){
+  while(todo.length){
+    progress(40+60*(total-todo.length)/total,`Picking the picture for step ${total-todo.length+1} of ${total}`);
+    await addStep(todo[0]);todo.shift();
+  }
+  progress(100,'Done. Check each step below.');
+}
+$('newkey').onclick=()=>$('out').click();
+$('resume').onclick=()=>work(finish);
+$('go').onclick=()=>{
   $('err').textContent='';
-  if(!$('key').value.trim())return $('err').textContent='Paste your API key in step 1.';
-  if(!video.videoWidth||!isFinite(video.duration))return $('err').textContent='Choose a playable video in step 2.';
-  busy=true;$('go').disabled=$('file').disabled=true;video.pause();video.controls=false;
-  $('steps').textContent='';$('result').hidden=true;
-  try{
-    if(!listed.length)await $('key').onchange();
+  if(!video.videoWidth||!isFinite(video.duration))return $('err').textContent='Choose a playable video in step 1.';
+  work(async()=>{
+    todo=[];$('steps').textContent='';$('result').hidden=true;
+    last='';
     const dur=video.duration,count=Math.max(10,Math.min(90,+$('max').value||90,Math.ceil(dur)));
     const parts=[{text:`These are timed frames from one factory task video, ${fmt(dur)} long. List the work steps in order. Write title, instruction (imperative, 1-2 sentences), highlight (the part the operator must look at) and caution (safety or quality note, or empty string) in ${$('lang').value}. timestamp is MM:SS. Describe only what is visible. Never invent torque values, part numbers, measurements or tool sizes.`}];
     for(let i=0;i<count;i++){
@@ -182,13 +238,8 @@ $('go').onclick=async()=>{
     progress(35,'Writing the steps… this can take a minute');
     const {steps}=await ask(parts,obj({steps:{type:'array',items:obj({title:str,instruction:str,timestamp:str,highlight:str,caution:str})}}));
     if(!steps?.length)throw new Error('No steps were found. Try a clearer or shorter video.');
-    for(const [i,s] of steps.entries()){
-      progress(40+60*i/steps.length,`Picking the picture for step ${i+1} of ${steps.length}`);
-      await addStep(s);
-    }
-    progress(100,'Done. Check each step below.');
-  }catch(e){$('err').textContent=e.name==='TypeError'?'Could not process the request. Check your internet connection. ('+e.message+')':e.message}
-  busy=false;$('go').disabled=$('file').disabled=false;video.controls=true;
+    todo=[...steps];total=todo.length;await finish();
+  });
 };
 
 async function addStep(s){
@@ -200,7 +251,7 @@ async function addStep(s){
   for(const [i,b] of best.entries()){await seek(b.t);parts.push({text:'Frame '+i},{img:b64(grab(768))})}
   let pick={best:0,box_2d:[]};
   try{pick=await ask(parts,obj({best:{type:'integer'},box_2d:{type:'array',items:{type:'number'}}}))}
-  catch(e){$('err').textContent='Some circles could not be placed; drag on those pictures to add them. '+e.message}
+  catch(e){if(e.keyProblem)throw e;$('err').textContent='Some circles could not be placed; drag on those pictures to add them. '+e.message}
   let time=(best[pick.best]||best[0]).t,box=pick.box_2d,frame;
 
   const card=document.createElement('article');card.className='step';
