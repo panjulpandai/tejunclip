@@ -14,6 +14,9 @@ main{max-width:860px;margin:auto;padding:20px 14px 60px}
 h1{margin:0;font-size:2rem}h2{font-size:1.15rem;margin:0 0 10px}
 p{margin:6px 0}.mute{color:var(--mute);font-size:.92rem}
 section,.step{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-top:14px}
+textarea{width:100%;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:9px}
+table{width:100%;border-collapse:collapse}td{border:1px solid var(--line);padding:4px 8px}td:nth-child(odd){font-weight:700}
+.list{white-space:pre-wrap}
 input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:9px 12px}
 input,select{width:100%}a{color:var(--blue)}
 button{cursor:pointer;font-weight:500}button:disabled{opacity:.45;cursor:default}
@@ -72,8 +75,9 @@ button[aria-pressed=true]{background:var(--blue);color:var(--card)}
 <p class="caution">Your video file stays on this device. Screenshots, and its audio or your subtitles if used, are sent to Google. For confidential work, check Google’s terms for your API tier and your company rules first.</p>
 <label><input type="checkbox" id="audio" checked style="width:auto"> Use the voice in the video (sends the audio to Google)</label>
 <label>Or upload subtitles (.srt, .vtt, .txt), used instead of the audio<input id="subs" type="file" accept=".srt,.vtt,.txt"></label>
-<label>Maximum number of steps<input id="maxsteps" type="number" min="3" max="30" value="9"></label>
-<label>What is this task? (optional, helps the AI)<input id="context" placeholder="Example: fastening a bracket plate with screws"></label>
+<label>Maximum number of steps<input id="maxsteps" type="number" min="3" max="30" value="7"></label>
+<label>What is this task? (optional, helps the AI)<textarea id="context" rows="4" placeholder="Describe the job, or paste an existing instruction"></textarea>
+<label>Factory words and their meaning (optional)<textarea id="terms" rows="2" placeholder="Example: サラキャップ = countersunk socket head screw"></textarea></label></label>
 <details><summary>Advanced settings</summary>
 <label>Maximum frames sent<input id="max" type="number" min="10" max="90" value="90"></label>
 </details>
@@ -85,17 +89,20 @@ button[aria-pressed=true]{background:var(--blue);color:var(--card)}
 </div>
 <div id="result" hidden>
 <p class="caution noprint"><b>Verify every step against the real process.</b> AI can pick the wrong moment, misplace the circle or miss details. Click text to edit it. Choose Circle, Box or Arrow and drag on a picture to add it. Choose Erase and tap a shape to remove it. Check the Japanese too.</p>
-<div class="row noprint"><button id="save">Download as HTML</button><button onclick="print()">Print / Save as PDF</button></div>
-<h2 id="doctitle" contenteditable style="margin-top:14px">Work instruction / <span lang="ja">作業手順書</span></h2>
+<div class="row noprint"><button id="word">Download for Word</button><button id="srt">Download cleaned subtitles</button><button id="save">Download as HTML</button><button onclick="print()">Print / Save as PDF</button></div>
+<h2>作業手順書 / Work Standard</h2>
+<table><tr><td>作業名 / Work name</td><td contenteditable data-k="work">組立手順書</td><td>文書番号 / Document no.</td><td contenteditable data-k="docno"></td></tr><tr><td>機種名 / Model name</td><td contenteditable data-k="model">【要記入】</td><td>機種番号 / Model no.</td><td contenteditable data-k="modelno">【要記入】</td></tr><tr><td>工程名 / Process</td><td contenteditable data-k="process"></td><td>作成日 / Created</td><td contenteditable data-k="date"></td></tr><tr><td>作成者 / Author</td><td contenteditable data-k="author">【要記入】</td><td>工程名 (English)</td><td contenteditable data-k="process_en"></td></tr></table><h3>【使用部品及び組立品】 Parts</h3><div class="list" lang="ja" contenteditable data-k="parts_ja"></div><div class="list" contenteditable data-k="parts"></div><h3>【使用工具/装置】 Tools</h3><div class="list" lang="ja" contenteditable data-k="tools_ja"></div><div class="list" contenteditable data-k="tools"></div><h3>【作業内容】 Work description</h3><div class="list" lang="ja" contenteditable data-k="description_ja"></div><div class="list" contenteditable data-k="description"></div><h3>【作業注意点】 Cautions</h3><div class="list" lang="ja" contenteditable data-k="cautions_ja"></div><div class="list" contenteditable data-k="cautions"></div>
+<h3>【作業手順】 Work procedure</h3>
 <p class="mute noprint" id="analysis"></p>
 <details class="noprint"><summary class="mute">What the AI heard or read</summary><p id="heard" class="mute" style="white-space:pre-wrap"></p></details>
 <div id="steps"></div>
 </div>
 </div>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
 <script>
 const $=id=>document.getElementById(id),API='https://generativelanguage.googleapis.com/v1beta/';
-const video=$('video');let videoFile;let listed=[],working='',busy=false;
+const video=$('video');let videoFile,narration=[];let listed=[],working='',busy=false;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const fmt=t=>String(t/60|0).padStart(2,'0')+':'+String(t%60|0).padStart(2,'0');
 const progress=(p,m)=>{$('status').hidden=false;$('bar').value=p;$('msg').textContent=m};
@@ -257,10 +264,10 @@ $('go').onclick=()=>{
       frames.push({text:`t=${t.toFixed(1)}s`},{img:b64(grab(512))});
       progress(30*i/count,`Reading video: frame ${i+1} of ${count}`);
     }
-    const about=`Frames in time order from one factory task video lasting ${dur.toFixed(1)} seconds. User's description: ${$('context').value.trim()||'none'}. All times are in seconds.`;
+    const about=`Frames in time order from one factory task video lasting ${dur.toFixed(1)} seconds. User's description or existing instruction: ${$('context').value.trim()||'none'}. Factory words: ${$('terms').value.trim()||'none'}. All times are in seconds.`;
     const speech=[];let note='';
     const file=$('subs').files[0];
-    if(file){speech.push({text:'Subtitles of the narration:\n'+await file.text()});note='Used your subtitles.'}
+    if(file){speech.push({text:'Subtitles of the narration (automatic, may contain errors):\n'+(await file.text()).replace(/\r/g,'').split(/\n\s*\n/).filter(b=>!/ご視聴ありがとう|チャンネル登録/.test(b)).join('\n\n')});note='Used your subtitles.'}
     else if($('audio').checked){
       progress(31,'Reading the audio…');
       try{
@@ -272,7 +279,7 @@ $('go').onclick=()=>{
     const max=Math.max(3,Math.min(30,Math.round(+$('maxsteps').value)||9));
 
     progress(32,'Process engineer is studying the whole video…');
-    const brief={text:`You are a senior process (industrial) engineer doing a job breakdown for ONE workstation. ${about} First study the whole video and narration and understand the goal: what goes in, what comes out, and how the product changes. Then list only the MAIN OPERATIONS, at most ${max}; most single-station jobs have 4 to 9. An operation is a meaningful stage that changes the product or completes a check, such as "fit the brackets" or "tighten all screws". Reaching, picking up, holding, moving, positioning and each repeat of the same action are NOT operations: fold them into the operation they serve. Handling ten screws is one operation. If the same work cycle repeats on several units, describe the cycle once. Operations are in time order with start and end in seconds. In what, note the parts, tools, key points and checks that are seen or said. The narration or subtitles, when given, are the main source for what is done and why; record what was said, with times, in narration (empty if none). It may be in any language. Never invent anything.`};
+    const brief={text:`You are a senior process (industrial) engineer doing a job breakdown for ONE workstation. ${about} First study the whole video and narration and understand the goal: what goes in, what comes out, and how the product changes. Then list only the MAIN OPERATIONS, at most ${max}; most single-station jobs have 4 to 9. An operation is a meaningful stage that changes the product or completes a check, such as "fit the brackets" or "tighten all screws". Reaching, picking up, holding, moving, positioning and each repeat of the same action are NOT operations: fold them into the operation they serve. Handling ten screws is one operation. If the same work cycle repeats on several units, describe the cycle once. Operations are in time order with start and end in seconds. In what, note the parts, tools, key points and checks that are seen or said. The narration or subtitles, when given, are the main source for what is done and why; record what was said, with times, in narration (empty if none). It may be in any language. Clean it: fix obvious transcription errors and leave out filler, greetings and lines unrelated to the job. Never invent anything.`};
     const schema=obj({process:str,operations:list({start:num,end:num,name:str,what:str,repeats:int}),narration:list({start:num,end:num,said:str})});
     const reach=p=>Math.max(0,...(p.operations||[]).map(x=>x.end));
     let plan=await ask([brief,...speech,...frames],schema);
@@ -290,10 +297,14 @@ $('go').onclick=()=>{
     if(!ops.length)throw new Error('No operations were found. Try a clearer video or describe the task.');
 
     progress(38,'Technical writer is writing the steps…');
-    const out=await ask([{text:`You are a technical writer of factory work instructions. ${about} The process is: ${plan.process}. Write EXACTLY ${ops.length} steps, one for each operation below, in the same order: ${JSON.stringify(ops.map((o,n)=>({operation:n+1,...o})))}. Narration: ${JSON.stringify(plan.narration)}. For each step give operation (its number), title, instruction (imperative, 1-2 sentences naming the action and part; include the quantity if seen or said), highlight (the small spot to look at), caution (safety or quality note, or empty string), in English; title_ja, instruction_ja, caution_ja with the same content in natural Japanese work-instruction style; timestamp = the second within that operation that shows it best. Never invent torque values, part numbers, measurements or tool sizes.`},...frames],
-      obj({steps:list({operation:int,title:str,instruction:str,timestamp:num,highlight:str,caution:str,title_ja:str,instruction_ja:str,caution_ja:str})}));
+    const out=await ask([{text:`You are a technical writer of factory work instructions. ${about} The process is: ${plan.process}. Write EXACTLY ${ops.length} steps, one for each operation below, in the same order: ${JSON.stringify(ops.map((o,n)=>({operation:n+1,...o})))}. Narration: ${JSON.stringify(plan.narration)}. Also give doc: process_ja and process (process name), and description, parts, tools and cautions, each in English and in Japanese (_ja), one item per line. Include only what is seen, said or given by the user. Final tightening must appear only where it actually happens. For each step give operation (its number), title, instruction (imperative, 1-2 sentences naming the action and part; include the quantity if seen or said), highlight (the small spot to look at), caution (safety or quality note, or empty string), in English; title_ja, instruction_ja, caution_ja with the same content in natural Japanese work-instruction style; timestamp = the second within that operation that shows it best. Never invent torque values, part numbers, measurements or tool sizes.`},...speech.filter(p=>p.text),...frames],
+      obj({doc:obj(Object.fromEntries(['process','description','parts','tools','cautions'].flatMap(k=>[[k,str],[k+'_ja',str]]))),steps:list({operation:int,title:str,instruction:str,timestamp:num,highlight:str,caution:str,title_ja:str,instruction_ja:str,caution_ja:str})}));
     const steps=ops.map((o,n)=>{const x=out.steps?.find(y=>y.operation===n+1);return x&&{...x,timestamp:Math.max(o.start,Math.min(o.end,x.timestamp))}}).filter(Boolean);
     if(!steps.length)throw new Error('No steps were written. Please try again.');
+    const d=out.doc||{},set=(k,v)=>{const e=document.querySelector(`[data-k="${k}"]`);if(e)e.textContent=v||''};
+    for(const k of ['description','parts','tools','cautions']){set(k,d[k]);set(k+'_ja',d[k+'_ja'])}
+    set('process',d.process_ja);set('process_en',d.process);set('date',new Date().toLocaleDateString('ja-JP'));
+    narration=plan.narration||[];
     $('analysis').textContent=`Process: ${plan.process} ${steps.length} steps. Analysis covers up to ${fmt(Math.min(reach(plan),dur))} of ${fmt(dur)}. Model used: ${working}.`;
     $('heard').textContent=[note,...(plan.narration||[]).map(n=>fmt(n.start)+' '+n.said)].join('\n');
     $('analysis').textContent=`Process: ${plan.process} Analysis covers up to ${fmt(Math.min(reach(plan),dur))} of ${fmt(dur)}. Step pictures run from ${fmt(steps[0].timestamp)} to ${fmt(steps.at(-1).timestamp)}.`;
@@ -373,6 +384,42 @@ async function addStep(s){
 }
 function number(){[...$('steps').children].forEach((c,i)=>c.querySelector('b').textContent=i+1)}
 function save(href,name){const a=document.createElement('a');a.href=href;a.download=name;a.click()}
+$('srt').onclick=()=>{
+  if(!narration.length)return $('err').textContent='There is no narration to download.';
+  const t=x=>new Date(x*1000).toISOString().slice(11,23).replace('.',',');
+  save('data:text/plain;charset=utf-8,'+encodeURIComponent(narration.map((n,i)=>`${i+1}\n${t(n.start)} --> ${t(n.end)}\n${n.said}\n`).join('\n')),'subtitles_cleaned.srt');
+};
+// Word file: Japanese sheet first, then English, with a picture under each step.
+function buildDocx(D,v,steps){
+  const P=(text,o={})=>new D.Paragraph({children:[new D.TextRun({text,bold:o.bold,size:o.size})],pageBreakBefore:o.page,spacing:{after:80}});
+  const part=(ja,page)=>{
+    const k=ja?'_ja':'',L=(j,e)=>ja?j:e;
+    const rows=[[L('作業名','Work name'),v.work,L('文書番号','Document no.'),v.docno],[L('機種名','Model name'),v.model,L('機種番号','Model no.'),v.modelno],[L('工程名','Process'),ja?v.process:v.process_en,L('作成日','Created'),v.date],[L('作成者','Author'),v.author,'','']];
+    const out=[P(L('作業手順書','Work Standard'),{bold:true,size:32,page}),new D.Table({width:{size:9000,type:'dxa'},columnWidths:[1800,2700,1800,2700],rows:rows.map(r=>new D.TableRow({children:r.map((c,i)=>new D.TableCell({width:{size:i%2?2700:1800,type:'dxa'},children:[P(c||'',{bold:!(i%2)})]}))}))})];
+    for(const [key,j,e] of [['parts','使用部品及び組立品','Parts and assemblies'],['tools','使用工具/装置','Tools and equipment'],['description','作業内容','Work description'],['cautions','作業注意点','Cautions']])
+      out.push(P(`【${L(j,e)}】`,{bold:true}),...(v[key+k]||'').split('\n').filter(Boolean).map(t=>P('・'+t.replace(/^[・\-•]\s*/,''))));
+    out.push(P(`【${L('作業手順','Work procedure')}】`,{bold:true}));
+    steps.forEach((s,i)=>{
+      out.push(P(`${i+1}. ${ja?s.titleJa:s.title}`,{bold:true}),P(ja?s.textJa:s.text));
+      const c=ja?s.cautionJa:s.caution;if(c)out.push(P(L('注意：','Caution: ')+c,{bold:true}));
+      if(s.img)out.push(new D.Paragraph({children:[new D.ImageRun({data:s.img,transformation:{width:420,height:Math.round(420*s.h/s.w)}})]}));
+    });
+    return out;
+  };
+  return new D.Document({sections:[{children:[...part(true),...part(false,true)]}]});
+}
+$('word').onclick=async()=>{
+  try{
+    if(!window.docx)throw new Error('The Word library did not load. Check your connection and refresh.');
+    const v=Object.fromEntries([...document.querySelectorAll('[data-k]')].map(e=>[e.dataset.k,e.innerText.trim()]));
+    const steps=[...$('steps').children].map(c=>{
+      const q=x=>c.querySelector(x).innerText.trim(),cv=c.querySelector('canvas');
+      return{title:q('h3 span'),titleJa:q('.tj'),text:q('p'),textJa:q('.ij'),caution:q('.caution'),cautionJa:q('.cj'),w:cv.width,h:cv.height,img:Uint8Array.from(atob(cv.toDataURL('image/jpeg',.9).split(',')[1]),x=>x.charCodeAt(0))};
+    });
+    const url=URL.createObjectURL(await docx.Packer.toBlob(buildDocx(docx,v,steps)));
+    save(url,'work-instruction.docx');setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch(e){$('err').textContent=e.message}
+};
 $('save').onclick=()=>{
   const doc=$('result').cloneNode(true),live=$('steps').querySelectorAll('canvas');
   doc.querySelectorAll('canvas').forEach((c,i)=>{const im=new Image();im.src=live[i].toDataURL('image/jpeg',.92);c.replaceWith(im)});
