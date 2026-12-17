@@ -40,6 +40,9 @@ canvas{width:100%;height:auto;border-radius:6px;cursor:crosshair;touch-action:no
 #usage{position:sticky;top:0;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-top:10px}.line{display:flex;justify-content:space-between;align-items:center;gap:8px}
 [lang=ja]{font-family:"Hiragino Sans","Yu Gothic",Meiryo,sans-serif}
 button[aria-pressed=true]{background:var(--blue);color:var(--card)}
+[data-ph]:empty:before{content:attr(data-ph);opacity:.6}
+input[type=range]{padding:0;border:0;margin-top:8px;accent-color:var(--blue)}
+@media print{[data-ph]:empty:before{content:none}}
 [hidden]{display:none!important}
 @media print{:root{--bg:#fff;--card:#fff;--ink:#000;--mute:#333;--line:#999;--blue:#000;--warn:#fff3c4;--wink:#000}main{padding:0}.noprint,.caution:empty{display:none!important}.step{break-inside:avoid}canvas{max-height:120mm;width:auto;max-width:100%}}
 </style>
@@ -84,6 +87,7 @@ button[aria-pressed=true]{background:var(--blue);color:var(--card)}
 <label>Maximum frames sent<input id="max" type="number" min="10" max="90" value="90"></label>
 </details>
 <button class="go" id="go">Create instructions</button>
+<div class="row"><button id="manual">Add procedure manually (no AI)</button></div>
 <div id="status" hidden><progress id="bar" max="100" value="0"></progress><p id="msg" role="status"></p></div>
 <p id="err" class="err" role="alert"></p>
 <div class="row"><button id="newkey" hidden>Enter a new API key</button><button id="resume" hidden>Continue remaining steps</button></div>
@@ -251,6 +255,7 @@ async function finish(){
   }
   progress(100,'Done. Check each step below.');
 }
+$('manual').onclick=()=>addManual();
 $('newkey').onclick=()=>$('out').click();
 $('resume').onclick=()=>work(finish);
 $('go').onclick=()=>{
@@ -300,7 +305,7 @@ $('go').onclick=()=>{
     if(!ops.length)throw new Error('No operations were found. Try a clearer video or describe the task.');
 
     progress(38,'Technical writer is writing the steps…');
-    const out=await ask([{text:`You are a technical writer of factory work instructions. ${about} The process is: ${plan.process}. Write EXACTLY ${ops.length} steps, one for each operation below, in the same order: ${JSON.stringify(ops.map((o,n)=>({operation:n+1,...o})))}. Narration: ${JSON.stringify(plan.narration)}. Also give doc: process_ja and process (process name), plus work, model, modelno and author copied from the reference (empty string if not there). Include only what is seen, said or given by the user. Final tightening must appear only where it actually happens. For each step give operation (its number), title, instruction (imperative, 1-2 sentences naming the action and part; include the quantity if seen or said), highlight (the small spot to look at), caution (safety or quality note, or empty string), in English; title_ja, instruction_ja, caution_ja with the same content in natural Japanese work-instruction style; timestamp = the second within that operation that shows it best. Never invent torque values, part numbers, measurements or tool sizes.`},...speech.filter(p=>p.text),...frames],
+    const out=await ask([{text:`You are a technical writer of factory work instructions. ${about} The process is: ${plan.process}. Write EXACTLY ${ops.length} steps, one for each operation below, in the same order: ${JSON.stringify(ops.map((o,n)=>({operation:n+1,...o})))}. Narration: ${JSON.stringify(plan.narration)}. Also give doc: process_ja and process (process name), plus work, model, modelno and author copied from the reference (empty string if not there). Include only what is seen, said or given by the user. Final tightening must appear only where it actually happens. Every title, instruction, highlight and caution field without _ja must be in English, even if the reference is Japanese. For each step give operation (its number), title, instruction (imperative, 1-2 sentences naming the action and part; include the quantity if seen or said), highlight (the small spot to look at), caution (safety or quality note, or empty string), in English; title_ja, instruction_ja, caution_ja with the same content in natural Japanese work-instruction style; timestamp = the second within that operation that shows it best. Never invent torque values, part numbers, measurements or tool sizes.`},...speech.filter(p=>p.text),...frames],
       obj({doc:obj(Object.fromEntries(['process','process_ja','work','model','modelno','author'].map(k=>[k,str]))),steps:list({operation:int,title:str,instruction:str,timestamp:num,highlight:str,caution:str,title_ja:str,instruction_ja:str,caution_ja:str})}));
     const steps=ops.map((o,n)=>{const x=out.steps?.find(y=>y.operation===n+1);const f=fixed[n];
       if(!f)return x&&{...x,timestamp:Math.max(o.start,Math.min(o.end,x.timestamp))};
@@ -317,7 +322,7 @@ $('go').onclick=()=>{
   });
 };
 
-async function addStep(s){
+async function pickFrame(s){
   const at=String(s.timestamp).split(':').reduce((a,b)=>a*60+ +b,0)||0;
   const shots=[];
   for(let i=0;i<12;i++){const t=Math.max(0,Math.min(at-.6+i*1.2/11,video.duration-.05));await seek(t);shots.push({t,score:sharpness()})}
@@ -327,10 +332,15 @@ async function addStep(s){
   let pick={best:0,box_2d:[]};
   try{pick=await ask(parts,obj({best:{type:'integer'},box_2d:{type:'array',items:{type:'number'}}}))}
   catch(e){if(e.keyProblem)throw e;$('err').textContent='Some circles could not be placed; drag on those pictures to add them. '+e.message}
-  let time=(best[pick.best]||best[0]).t,box=pick.box_2d,frame,shapes=[],undo=[],tool='circle';
+  return{time:(best[pick.best]||best[0]).t,box:pick.box_2d};
+}
+
+async function addStep(s,manual,after){
+  let {time,box}=manual?{time:video.currentTime,box:[]}:await pickFrame(s);
+  let frame,shapes=[],undo=[],tool='circle',want=null;
 
   const card=document.createElement('article');card.className='step';
-  card.innerHTML='<h3><b></b><span contenteditable></span></h3><div class="tj" lang="ja" contenteditable></div><canvas></canvas><div class="row noprint"><button data-tool="circle" aria-pressed="true">Circle</button><button data-tool="box">Box</button><button data-tool="arrow">Arrow</button><button data-tool="erase">Erase</button><button>Undo</button><button>Clear shapes</button></div><p contenteditable></p><p class="ij" lang="ja" contenteditable></p><p class="caution" contenteditable></p><p class="caution cj" lang="ja" contenteditable></p><p class="mute"></p><div class="row noprint"><button>Earlier frame</button><button>Later frame</button><button>Use video’s current time</button><button>Download image</button><button>Remove step</button></div>';
+  card.innerHTML='<h3><b></b><span contenteditable data-ph="Title"></span></h3><div class="tj" lang="ja" contenteditable data-ph="タイトル"></div><canvas></canvas><input type="range" class="noprint" min="0" step="0.05" aria-label="Choose the frame"><div class="row noprint"><button data-tool="circle" aria-pressed="true">Circle</button><button data-tool="box">Box</button><button data-tool="arrow">Arrow</button><button data-tool="erase">Erase</button><button>Undo</button><button>Clear shapes</button></div><p contenteditable data-ph="Instruction"></p><p class="ij" lang="ja" contenteditable data-ph="作業内容"></p><p class="caution" contenteditable></p><p class="caution cj" lang="ja" contenteditable></p><p class="mute"></p><div class="row noprint"><button>Earlier frame</button><button>Later frame</button><button>Use video’s current time</button><button>Download image</button><button>Remove step</button><button>Add procedure below</button></div>';
   const [title,text,caution,stamp]=['span','p','.caution','.mute'].map(q=>card.querySelector(q));
   title.textContent=s.title;text.textContent=s.instruction;caution.textContent=s.caution;
   for(const [q,v] of [['.tj',s.title_ja],['.ij',s.instruction_ja],['.cj',s.caution_ja]])card.querySelector(q).textContent=v||'';
@@ -364,9 +374,16 @@ async function addStep(s){
     return x>Math.min(p.x1,p.x2)-pad&&x<Math.max(p.x1,p.x2)+pad&&y>Math.min(p.y1,p.y2)-pad&&y<Math.max(p.y1,p.y2)+pad;
   };
   const change=next=>{undo.push(shapes);shapes=next;draw()};
-  const show=async t=>{await seek(t);time=video.currentTime;frame=grab(1920);stamp.textContent='Video time '+fmt(time);draw()};
+  const show=async t=>{await seek(t);time=video.currentTime;frame=grab(1920);stamp.textContent='Video time '+fmt(time);if(want===null)slider.value=time;draw()};
+  const slider=card.querySelector('input');slider.max=video.duration;
+  slider.oninput=async()=>{
+    want=+slider.value;if(busy)return;busy=true;video.pause();
+    try{while(want!==null){const t=want;want=null;await show(t)}}catch(e){$('err').textContent=e.message}
+    want=null;busy=false;
+  };
   const move=async(t,keep)=>{if(busy)return;busy=true;video.pause();try{if(!keep){shapes=[];undo=[]}await show(t)}catch(e){$('err').textContent=e.message}busy=false};
-  const [,,,,back,clear,prev,next,now,dl,del]=card.querySelectorAll('button');
+  const [,,,,back,clear,prev,next,now,dl,del,add]=card.querySelectorAll('button');
+  add.onclick=()=>addManual(card);
   const tools=card.querySelectorAll('[data-tool]');
   tools.forEach(b=>b.onclick=()=>{tool=b.dataset.tool;tools.forEach(o=>o.setAttribute('aria-pressed',o===b))});
   back.onclick=()=>{if(undo.length){shapes=undo.pop();draw()}};
@@ -385,7 +402,16 @@ async function addStep(s){
   canvas.onpointercancel=()=>{start=null;draw()};
   canvas.onpointerup=e=>{if(!start)return;const p=shape(e);start=null;if(Math.hypot(p.x2-p.x1,p.y2-p.y1)>15)change([...shapes,p]);else draw()};
   await show(time);suggest();draw();
-  $('steps').append(card);$('result').hidden=false;number();
+  if(after)after.after(card);else $('steps').append(card);$('result').hidden=false;number();
+  return card;
+}
+// A blank step you fill in yourself; no AI request is used.
+async function addManual(after){
+  if(busy)return;
+  if(!video.videoWidth)return $('err').textContent='Choose a video first.';
+  busy=true;video.pause();$('err').textContent='';
+  try{(await addStep({title:'',instruction:'',caution:''},true,after)).scrollIntoView({behavior:'smooth'})}catch(e){$('err').textContent=e.message}
+  busy=false;
 }
 function number(){[...$('steps').children].forEach((c,i)=>c.querySelector('b').textContent=i+1)}
 function save(href,name){const a=document.createElement('a');a.href=href;a.download=name;a.click()}
