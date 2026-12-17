@@ -35,6 +35,8 @@ canvas{width:100%;height:auto;border-radius:6px;cursor:crosshair;touch-action:no
 .caution{background:var(--warn);color:var(--wink);padding:8px 12px;border-radius:6px}
 .caution:empty:before{content:"Add a caution (optional)";opacity:.6}
 #usage{position:sticky;top:0;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-top:10px}.line{display:flex;justify-content:space-between;align-items:center;gap:8px}
+[lang=ja]{font-family:"Hiragino Sans","Yu Gothic",Meiryo,sans-serif}
+button[aria-pressed=true]{background:var(--blue);color:var(--card)}
 [hidden]{display:none!important}
 @media print{:root{--bg:#fff;--card:#fff;--ink:#000;--mute:#333;--line:#999;--blue:#000;--warn:#fff3c4;--wink:#000}main{padding:0}.noprint,.caution:empty{display:none!important}.step{break-inside:avoid}canvas{max-height:120mm;width:auto;max-width:100%}}
 </style>
@@ -68,9 +70,8 @@ canvas{width:100%;height:auto;border-radius:6px;cursor:crosshair;touch-action:no
 <section>
 <h2>2. Create the instructions</h2>
 <p class="caution">Your video file stays on this device. Screenshots from it are sent to Google. For confidential work, check Google’s terms for your API tier and your company rules first.</p>
-<div class="grid"><label>Output language<input id="lang" value="English" list="langs"></label><datalist id="langs"><option>English<option>Japanese<option>Vietnamese<option>Khmer<option>Thai<option>Chinese<option>Indonesian</datalist></div>
 <details><summary>Advanced settings</summary>
-<div class="grid"><label>Model<input id="model" list="models" placeholder="Automatic (recommended)"></label><datalist id="models"></datalist><label>Maximum frames sent<input id="max" type="number" min="10" max="90" value="90"></label></div>
+<label>Maximum frames sent<input id="max" type="number" min="10" max="90" value="90"></label>
 </details>
 <button class="go" id="go">Create instructions</button>
 <div id="status" hidden><progress id="bar" max="100" value="0"></progress><p id="msg" role="status"></p></div>
@@ -79,9 +80,9 @@ canvas{width:100%;height:auto;border-radius:6px;cursor:crosshair;touch-action:no
 </section>
 </div>
 <div id="result" hidden>
-<p class="caution noprint"><b>Verify every step against the real process.</b> AI can pick the wrong moment, misplace the circle or miss details. Click text to edit it. Drag on a picture to redraw the circle.</p>
+<p class="caution noprint"><b>Verify every step against the real process.</b> AI can pick the wrong moment, misplace the circle or miss details. Click text to edit it. Choose Circle, Box or Arrow and drag on a picture to add it. Choose Erase and tap a shape to remove it. Check the Japanese too.</p>
 <div class="row noprint"><button id="save">Download as HTML</button><button onclick="print()">Print / Save as PDF</button></div>
-<h2 id="doctitle" contenteditable style="margin-top:14px">Work instruction</h2>
+<h2 id="doctitle" contenteditable style="margin-top:14px">Work instruction / <span lang="ja">作業手順書</span></h2>
 <div id="steps"></div>
 </div>
 </div>
@@ -108,7 +109,6 @@ async function loadModels(){
   if(!r.ok)throw new Error('Google did not accept this key (HTTP '+r.status+'). Check it and try again.');
   listed=(await r.json()).models.filter(m=>m.supportedGenerationMethods?.includes('generateContent')).map(m=>m.name.replace('models/',''))
     .filter(n=>n.startsWith('gemini')&&!/image|tts|audio|live|embed|robot|computer|omni/.test(n));
-  $('models').replaceChildren(...listed.map(n=>new Option(n,n)));
 }
 let oldKey='',todo=[],total=0;
 $('enter').onclick=async()=>{
@@ -116,9 +116,12 @@ $('enter').onclick=async()=>{
   $('enter').disabled=true;$('loginerr').textContent='';
   try{await loadModels();
     if(oldKey&&oldKey!==$('key').value.trim()){store.used={};last='';$('err').textContent='';$('newkey').hidden=true}
-    oldKey=$('key').value.trim();$('login').hidden=true;$('app').hidden=false;usage()}
+    oldKey=$('key').value.trim();
+    working='';$('loginerr').textContent='';$('enter').textContent='Testing a model with your key…';
+    try{await ask([{text:'Return ok as true.'}],obj({ok:{type:'boolean'}}),true);last=working}
+    catch(e){if(!e.keyProblem||!$('steps').children.length)throw e;$('err').textContent=e.message;$('newkey').hidden=false}$('login').hidden=true;$('app').hidden=false;usage()}
   catch(e){$('loginerr').textContent=e.name==='TypeError'?'Could not reach Google. Check your internet connection.':e.message}
-  $('enter').disabled=false;
+  $('enter').disabled=false;$('enter').textContent='Continue';
 };
 $('key').onkeydown=e=>{if(e.key==='Enter')$('enter').click()};
 $('out').onclick=()=>{if(busy)return;$('key').value='';listed=[];working='';$('app').hidden=true;$('login').hidden=false};
@@ -127,7 +130,7 @@ $('out').onclick=()=>{if(busy)return;$('key').value='';listed=[];working='';$('a
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date());
 let store={day:'',used:{},limits:{}},last='';
 try{store=JSON.parse(localStorage.getItem('wim-usage'))||store}catch{}
-const current=()=>last||$('model').value.trim().replace('models/','')||'gemini-3.5-flash-lite';
+const current=()=>last||working||'gemini-3.5-flash-lite';
 function usage(model,tokens){
   if(store.day!==today()){store.day=today();store.used={}}
   if(model){last=model;const u=store.used[model]||={n:0,t:0};u.n++;u.t+=tokens}
@@ -136,7 +139,7 @@ function usage(model,tokens){
   const pct=max?Math.max(0,100*(max-u.n)/max):0;
   $('left').textContent=max?`API remaining today: ${Math.round(pct)}% (about ${Math.max(0,max-u.n)} of ${max} requests)`:`API used today: ${u.n} requests`;
   $('quota').hidden=!max;$('quota').value=pct;
-  $('detail').textContent=`${m}: ${u.n} requests, ${u.t.toLocaleString()} tokens used`;
+  $('detail').textContent=`Model (automatic): ${m}. ${u.n} requests, ${u.t.toLocaleString()} tokens used`;
   if(document.activeElement!==$('limit'))$('limit').value=max||'';
 }
 $('limit').oninput=()=>{store.limits[current()]=+$('limit').value||0;usage()};
@@ -160,8 +163,8 @@ async function call(model,parts,schema){
   }
 }
 // If a model is retired, blocked or busy, move to the next one automatically.
-async function ask(parts,schema){
-  const queue=[working,$('model').value.trim().replace('models/',''),'gemini-3.5-flash-lite','gemini-flash-latest','gemini-flash-lite-latest',...listed.filter(n=>n.includes('flash')).reverse(),...[...listed].reverse()].filter(Boolean);
+async function ask(parts,schema,quick){
+  const queue=[working,'gemini-3.5-flash-lite','gemini-flash-latest','gemini-flash-lite-latest',...listed.filter(n=>n.includes('flash')).reverse(),...[...listed].reverse()].filter(Boolean);
   const tried=new Set();let last,blocked=false;
   while(queue.length&&tried.size<6){
     const m=queue.shift();if(tried.has(m))continue;tried.add(m);
@@ -172,7 +175,7 @@ async function ask(parts,schema){
       }catch(e){
         last=e;if(e.status===429||e.status===403)blocked=true;
         if(e.status===401||/api key/i.test(e.message))throw Object.assign(new Error('Google rejected this API key. Enter another one.'),{keyProblem:true});
-        if([429,500,503].includes(e.status)&&!e.daily&&n<2){$('msg').textContent='Google is busy or you hit a rate limit. Retrying…';await sleep(20000*(n+1));continue}
+        if([429,500,503].includes(e.status)&&!e.daily&&!quick&&n<2){$('msg').textContent='Google is busy or you hit a rate limit. Retrying…';await sleep(20000*(n+1));continue}
         const hint=e.message.match(/use (?:models\/)?(gemini[\w.-]*\w)/i);if(hint)queue.unshift(hint[1]);
         break;
       }
@@ -229,14 +232,14 @@ $('go').onclick=()=>{
     todo=[];$('steps').textContent='';$('result').hidden=true;
     last='';
     const dur=video.duration,count=Math.max(10,Math.min(90,+$('max').value||90,Math.ceil(dur)));
-    const parts=[{text:`These are timed frames from one factory task video, ${fmt(dur)} long. List the work steps in order. Write title, instruction (imperative, 1-2 sentences), highlight (the part the operator must look at) and caution (safety or quality note, or empty string) in ${$('lang').value}. timestamp is MM:SS. Describe only what is visible. Never invent torque values, part numbers, measurements or tool sizes.`}];
+    const parts=[{text:`These are timed frames from one factory task video, ${fmt(dur)} long. List the work steps in order. Write title, instruction (imperative, 1-2 sentences), highlight (the part the operator must look at) and caution (safety or quality note, or empty string) in English. Also write title_ja, instruction_ja and caution_ja: the same content in natural Japanese as used in factory work instructions. timestamp is MM:SS. Describe only what is visible. Never invent torque values, part numbers, measurements or tool sizes.`}];
     for(let i=0;i<count;i++){
       const t=(i+.5)*dur/count;await seek(t);
       parts.push({text:'Time '+fmt(t)},{img:b64(grab(512))});
       progress(30*i/count,`Reading video: frame ${i+1} of ${count}`);
     }
     progress(35,'Writing the steps… this can take a minute');
-    const {steps}=await ask(parts,obj({steps:{type:'array',items:obj({title:str,instruction:str,timestamp:str,highlight:str,caution:str})}}));
+    const {steps}=await ask(parts,obj({steps:{type:'array',items:obj({title:str,instruction:str,timestamp:str,highlight:str,caution:str,title_ja:str,instruction_ja:str,caution_ja:str})}}));
     if(!steps?.length)throw new Error('No steps were found. Try a clearer or shorter video.');
     todo=[...steps];total=todo.length;await finish();
   });
@@ -247,42 +250,69 @@ async function addStep(s){
   const shots=[];
   for(let i=0;i<12;i++){const t=Math.max(0,Math.min(at-.6+i*1.2/11,video.duration-.05));await seek(t);shots.push({t,score:sharpness()})}
   const best=shots.sort((a,b)=>b.score-a.score).slice(0,4);
-  const parts=[{text:`Step: ${s.title}. ${s.instruction} Key part: ${s.highlight}. From the numbered frames, pick the one where the key part is clearest and least blocked by hands. Return its number as best, and box_2d [ymin,xmin,ymax,xmax] (0-1000) around the key part in that frame, or an empty array if it is not visible.`}];
+  const parts=[{text:`Step: ${s.title}. ${s.instruction} Key part: ${s.highlight}. From the numbered frames, pick the one where the key part is clearest and least blocked by hands. Return its number as best, and box_2d [ymin,xmin,ymax,xmax] (0-1000) tightly around ONLY the small spot being worked on (such as one screw, hole or contact point), never the whole workpiece, table or person, or an empty array if it is not visible.`}];
   for(const [i,b] of best.entries()){await seek(b.t);parts.push({text:'Frame '+i},{img:b64(grab(768))})}
   let pick={best:0,box_2d:[]};
   try{pick=await ask(parts,obj({best:{type:'integer'},box_2d:{type:'array',items:{type:'number'}}}))}
   catch(e){if(e.keyProblem)throw e;$('err').textContent='Some circles could not be placed; drag on those pictures to add them. '+e.message}
-  let time=(best[pick.best]||best[0]).t,box=pick.box_2d,frame;
+  let time=(best[pick.best]||best[0]).t,box=pick.box_2d,frame,shapes=[],undo=[],tool='circle';
 
   const card=document.createElement('article');card.className='step';
-  card.innerHTML='<h3><b></b><span contenteditable></span></h3><canvas></canvas><p contenteditable></p><p class="caution" contenteditable></p><p class="mute"></p><div class="row noprint"><button>Earlier frame</button><button>Later frame</button><button>Use video’s current time</button><button>Remove circle</button><button>Download image</button><button>Remove step</button></div>';
+  card.innerHTML='<h3><b></b><span contenteditable></span></h3><div class="tj" lang="ja" contenteditable></div><canvas></canvas><div class="row noprint"><button data-tool="circle" aria-pressed="true">Circle</button><button data-tool="box">Box</button><button data-tool="arrow">Arrow</button><button data-tool="erase">Erase</button><button>Undo</button><button>Clear shapes</button></div><p contenteditable></p><p class="ij" lang="ja" contenteditable></p><p class="caution" contenteditable></p><p class="caution cj" lang="ja" contenteditable></p><p class="mute"></p><div class="row noprint"><button>Earlier frame</button><button>Later frame</button><button>Use video’s current time</button><button>Download image</button><button>Remove step</button></div>';
   const [title,text,caution,stamp]=['span','p','.caution','.mute'].map(q=>card.querySelector(q));
   title.textContent=s.title;text.textContent=s.instruction;caution.textContent=s.caution;
+  for(const [q,v] of [['.tj',s.title_ja],['.ij',s.instruction_ja],['.cj',s.caution_ja]])card.querySelector(q).textContent=v||'';
   const canvas=card.querySelector('canvas'),g=canvas.getContext('2d');
-  const draw=()=>{
+  const draw=extra=>{
     canvas.width=frame.width;canvas.height=frame.height;g.drawImage(frame,0,0);
-    if(box?.length!==4)return;
-    const W=canvas.width,H=canvas.height,[y1,x1,y2,x2]=box.map((v,i)=>v/1000*(i%2?W:H));
-    const x=(x1+x2)/2,y=(y1+y2)/2,rx=Math.max((x2-x1)*.6,W*.03),ry=Math.max((y2-y1)*.6,W*.03);
-    const a=Math.atan2(y-H/2,x-W/2||1)+Math.PI; // arrow comes from the image centre side
-    const ex=x+Math.cos(a)*rx,ey=y+Math.sin(a)*ry,L=W*.13,sx=ex+Math.cos(a)*L,sy=ey+Math.sin(a)*L,hd=W*.035;
+    const W=canvas.width,H=canvas.height;
     g.strokeStyle=g.fillStyle='#e5231b';g.lineWidth=Math.max(4,W*.007);
-    g.beginPath();g.ellipse(x,y,rx,ry,0,0,7);g.stroke();
-    g.beginPath();g.moveTo(sx,sy);g.lineTo(ex+Math.cos(a)*hd*.7,ey+Math.sin(a)*hd*.7);g.stroke();
-    g.beginPath();g.moveTo(ex,ey);for(const k of[-.45,.45])g.lineTo(ex+Math.cos(a+k)*hd,ey+Math.sin(a+k)*hd);g.fill();
+    for(const p of extra?[...shapes,extra]:shapes){
+      const x1=p.x1*W/1000,y1=p.y1*H/1000,x2=p.x2*W/1000,y2=p.y2*H/1000;
+      g.beginPath();
+      if(p.t==='circle')g.ellipse((x1+x2)/2,(y1+y2)/2,Math.abs(x2-x1)/2,Math.abs(y2-y1)/2,0,0,7);
+      else if(p.t==='box')g.rect(x1,y1,x2-x1,y2-y1);
+      else{g.moveTo(x1,y1);g.lineTo(x2,y2)}
+      g.stroke();
+      if(p.t==='arrow'){const a=Math.atan2(y1-y2,x1-x2),h=W*.035;g.beginPath();g.moveTo(x2+Math.cos(a)*-h*.3,y2+Math.sin(a)*-h*.3);for(const k of[-.45,.45])g.lineTo(x2+Math.cos(a+k)*h,y2+Math.sin(a+k)*h);g.fill()}
+    }
   };
+  // AI suggestion: one circle and one arrow pointing at it from the centre side
+  const suggest=()=>{
+    if(box?.length!==4)return;
+    const W=frame.width,H=frame.height,[y1,x1,y2,x2]=box.map((v,i)=>v/1000*(i%2?W:H));
+    const x=(x1+x2)/2,y=(y1+y2)/2,rx=Math.max((x2-x1)*.6,W*.03),ry=Math.max((y2-y1)*.6,W*.03);
+    const a=Math.atan2(y-H/2,x-W/2||1)+Math.PI,ex=x+Math.cos(a)*rx,ey=y+Math.sin(a)*ry,L=W*.13;
+    const n=(v,size)=>v/size*1000;
+    shapes=[{t:'circle',x1:n(x-rx,W),y1:n(y-ry,H),x2:n(x+rx,W),y2:n(y+ry,H)},{t:'arrow',x1:n(ex+Math.cos(a)*L,W),y1:n(ey+Math.sin(a)*L,H),x2:n(ex,W),y2:n(ey,H)}];
+  };
+  const hit=(p,[x,y])=>{
+    const k=frame.height/frame.width,pad=15;
+    if(p.t==='arrow'){const dx=p.x2-p.x1,dy=(p.y2-p.y1)*k,px=x-p.x1,py=(y-p.y1)*k,u=Math.max(0,Math.min(1,(px*dx+py*dy)/(dx*dx+dy*dy||1)));return Math.hypot(px-u*dx,py-u*dy)<pad*2}
+    return x>Math.min(p.x1,p.x2)-pad&&x<Math.max(p.x1,p.x2)+pad&&y>Math.min(p.y1,p.y2)-pad&&y<Math.max(p.y1,p.y2)+pad;
+  };
+  const change=next=>{undo.push(shapes);shapes=next;draw()};
   const show=async t=>{await seek(t);time=video.currentTime;frame=grab(1920);stamp.textContent='Video time '+fmt(time);draw()};
-  const move=async(t,keep)=>{if(busy)return;busy=true;video.pause();try{if(!keep)box=[];await show(t)}catch(e){$('err').textContent=e.message}busy=false};
-  const [prev,next,now,clear,dl,del]=card.querySelectorAll('button');
+  const move=async(t,keep)=>{if(busy)return;busy=true;video.pause();try{if(!keep){shapes=[];undo=[]}await show(t)}catch(e){$('err').textContent=e.message}busy=false};
+  const [,,,,back,clear,prev,next,now,dl,del]=card.querySelectorAll('button');
+  const tools=card.querySelectorAll('[data-tool]');
+  tools.forEach(b=>b.onclick=()=>{tool=b.dataset.tool;tools.forEach(o=>o.setAttribute('aria-pressed',o===b))});
+  back.onclick=()=>{if(undo.length){shapes=undo.pop();draw()}};
   prev.onclick=()=>move(time-.2,true);next.onclick=()=>move(time+.2,true);now.onclick=()=>move(video.currentTime);
-  clear.onclick=()=>{box=[];draw()};
+  clear.onclick=()=>change([]);
   dl.onclick=()=>save(canvas.toDataURL('image/png'),`step-${[...$('steps').children].indexOf(card)+1}.png`);
   del.onclick=()=>{if(del.dataset.sure){card.remove();number()}else{del.dataset.sure=1;del.textContent='Tap again to remove'}};
   let start;
   const point=e=>{const r=canvas.getBoundingClientRect();return[(e.clientX-r.left)/r.width*1000,(e.clientY-r.top)/r.height*1000]};
-  canvas.onpointerdown=e=>{start=point(e);canvas.setPointerCapture(e.pointerId)};
-  canvas.onpointerup=e=>{if(!start)return;const [x,y]=point(e),[a,b]=start;box=[Math.min(y,b),Math.min(x,a),Math.max(y,b),Math.max(x,a)];start=null;draw()};
-  await show(time);
+  const shape=e=>{const [x,y]=point(e);return{t:tool,x1:start[0],y1:start[1],x2:x,y2:y}};
+  canvas.onpointerdown=e=>{
+    if(tool==='erase'){const p=point(e),i=shapes.findLastIndex(q=>hit(q,p));if(i>=0)change(shapes.filter((_,j)=>j!==i));return}
+    start=point(e);canvas.setPointerCapture(e.pointerId);
+  };
+  canvas.onpointermove=e=>{if(start)draw(shape(e))};
+  canvas.onpointercancel=()=>{start=null;draw()};
+  canvas.onpointerup=e=>{if(!start)return;const p=shape(e);start=null;if(Math.hypot(p.x2-p.x1,p.y2-p.y1)>15)change([...shapes,p]);else draw()};
+  await show(time);suggest();draw();
   $('steps').append(card);$('result').hidden=false;number();
 }
 function number(){[...$('steps').children].forEach((c,i)=>c.querySelector('b').textContent=i+1)}
