@@ -78,6 +78,7 @@ button[aria-pressed=true]{background:var(--blue);color:var(--card)}
 <label>Maximum number of steps<input id="maxsteps" type="number" min="3" max="30" value="7"></label>
 <label>Reference file, e.g. an existing work instruction (.docx or .txt)<input id="ref" type="file" accept=".docx,.txt"></label>
 <label>What is this task? (optional, helps the AI)<textarea id="context" rows="4" placeholder="Describe the job, or paste an existing instruction"></textarea>
+<p class="mute" id="found" role="status"></p>
 <label>Factory words and their meaning (optional)<textarea id="terms" rows="2" placeholder="Example: サラキャップ = countersunk socket head screw"></textarea></label></label>
 <details><summary>Advanced settings</summary>
 <label>Maximum frames sent<input id="max" type="number" min="10" max="90" value="90"></label>
@@ -277,10 +278,10 @@ $('go').onclick=()=>{
       }catch{note='The audio could not be used (no audio track, unsupported format or longer than 8 minutes). Upload subtitles instead.'}
     }
     const num={type:'number'},int={type:'integer'},list=p=>({type:'array',items:obj(p)});
-    const max=Math.max(3,Math.min(30,Math.round(+$('maxsteps').value)||9));
+    const fixed=refSteps($('context').value),max=fixed.length||Math.max(3,Math.min(30,Math.round(+$('maxsteps').value)||9));
 
     progress(32,'Process engineer is studying the whole video…');
-    const brief={text:`You are a senior process (industrial) engineer doing a job breakdown for ONE workstation. ${about} First study the whole video and narration and understand the goal: what goes in, what comes out, and how the product changes. Then list only the MAIN OPERATIONS, at most ${max}; most single-station jobs have 4 to 9. An operation is a meaningful stage that changes the product or completes a check, such as "fit the brackets" or "tighten all screws". Reaching, picking up, holding, moving, positioning and each repeat of the same action are NOT operations: fold them into the operation they serve. Handling ten screws is one operation. If the same work cycle repeats on several units, describe the cycle once. Operations are in time order with start and end in seconds. In what, note the parts, tools, key points and checks that are seen or said. The narration or subtitles, when given, are the main source for what is done and why; record what was said, with times, in narration (empty if none). It may be in any language. Clean it: fix obvious transcription errors and leave out filler, greetings and lines unrelated to the job. Never invent anything.`};
+    const brief={text:`You are a senior process (industrial) engineer doing a job breakdown for ONE workstation. ${about} First study the whole video and narration and understand the goal: what goes in, what comes out, and how the product changes. Then list only the MAIN OPERATIONS, at most ${max}; most single-station jobs have 4 to 9. An operation is a meaningful stage that changes the product or completes a check, such as "fit the brackets" or "tighten all screws". Reaching, picking up, holding, moving, positioning and each repeat of the same action are NOT operations: fold them into the operation they serve. Handling ten screws is one operation. If the same work cycle repeats on several units, describe the cycle once. Operations are in time order with start and end in seconds. In what, note the parts, tools, key points and checks that are seen or said. The narration or subtitles, when given, are the main source for what is done and why; record what was said, with times, in narration (empty if none). It may be in any language. Clean it: fix obvious transcription errors and leave out filler, greetings and lines unrelated to the job. Never invent anything.${fixed.length?` IMPORTANT: the user's work procedure overrides the grouping rules above. Return exactly ${fixed.length} operations, one for each of these steps, in this order, with the start and end of where each is best seen: ${JSON.stringify(fixed)}`:''}`};
     const schema=obj({process:str,operations:list({start:num,end:num,name:str,what:str,repeats:int}),narration:list({start:num,end:num,said:str})});
     const reach=p=>Math.max(0,...(p.operations||[]).map(x=>x.end));
     let plan=await ask([brief,...speech,...frames],schema);
@@ -289,7 +290,8 @@ $('go').onclick=()=>{
       const again=await ask([brief,{text:`Your draft was: ${JSON.stringify(plan.operations)}. Redo it: at most ${max} operations, merging small actions, and account for the video up to its end.`},...speech,...frames],schema);
       if(again.operations?.length)plan=again;
     }
-    const ops=(plan.operations||[]).sort((a,b)=>a.start-b.start),len=o=>o.end-o.start;
+    const ops=fixed.length?fixed.map((f,n)=>{const o=plan.operations?.[n]||{start:n*dur/fixed.length,end:(n+1)*dur/fixed.length};return{...o,name:f.en||f.ja,what:f.ja||f.en}}):(plan.operations||[]).sort((a,b)=>a.start-b.start);
+    const len=o=>o.end-o.start;
     while(ops.length>max){ // hard limit: merge the shortest operation into a neighbour
       const k=ops.reduce((m,o,n)=>len(o)<len(ops[m])?n:m,0);
       const lo=!k?0:k===ops.length-1||len(ops[k-1])<len(ops[k+1])?k-1:k,a=ops[lo],b=ops[lo+1];
@@ -300,7 +302,11 @@ $('go').onclick=()=>{
     progress(38,'Technical writer is writing the steps…');
     const out=await ask([{text:`You are a technical writer of factory work instructions. ${about} The process is: ${plan.process}. Write EXACTLY ${ops.length} steps, one for each operation below, in the same order: ${JSON.stringify(ops.map((o,n)=>({operation:n+1,...o})))}. Narration: ${JSON.stringify(plan.narration)}. Also give doc: process_ja and process (process name), plus work, model, modelno and author copied from the reference (empty string if not there). Include only what is seen, said or given by the user. Final tightening must appear only where it actually happens. For each step give operation (its number), title, instruction (imperative, 1-2 sentences naming the action and part; include the quantity if seen or said), highlight (the small spot to look at), caution (safety or quality note, or empty string), in English; title_ja, instruction_ja, caution_ja with the same content in natural Japanese work-instruction style; timestamp = the second within that operation that shows it best. Never invent torque values, part numbers, measurements or tool sizes.`},...speech.filter(p=>p.text),...frames],
       obj({doc:obj(Object.fromEntries(['process','process_ja','work','model','modelno','author'].map(k=>[k,str]))),steps:list({operation:int,title:str,instruction:str,timestamp:num,highlight:str,caution:str,title_ja:str,instruction_ja:str,caution_ja:str})}));
-    const steps=ops.map((o,n)=>{const x=out.steps?.find(y=>y.operation===n+1);return x&&{...x,timestamp:Math.max(o.start,Math.min(o.end,x.timestamp))}}).filter(Boolean);
+    const steps=ops.map((o,n)=>{const x=out.steps?.find(y=>y.operation===n+1);const f=fixed[n];
+      if(!f)return x&&{...x,timestamp:Math.max(o.start,Math.min(o.end,x.timestamp))};
+      // Keep the user's own wording for the instruction.
+      return{title:`Step ${n+1}`,title_ja:`手順${n+1}`,highlight:o.name,caution:'',caution_ja:'',...x,instruction:f.en||x?.instruction||f.ja,instruction_ja:f.ja||x?.instruction_ja||f.en,timestamp:Math.max(o.start,Math.min(o.end,x?.timestamp??(o.start+o.end)/2))};
+    }).filter(Boolean);
     if(!steps.length)throw new Error('No steps were written. Please try again.');
     const d=out.doc||{},set=(k,v)=>{const e=document.querySelector(`[data-k="${k}"]`);if(e)e.textContent=v||''};
     for(const k of ['work','model','modelno','author'])if(d[k])set(k,d[k]);
@@ -388,9 +394,26 @@ $('ref').onchange=async e=>{
   const f=e.target.files[0];if(!f)return;$('err').textContent='';
   try{
     const text=/\.docx$/i.test(f.name)?(await mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()})).value:await f.text();
-    $('context').value=text.replace(/\n{2,}/g,'\n').trim();
+    $('context').value=text.replace(/\n{2,}/g,'\n').trim();countSteps();
   }catch{$('err').textContent='Could not read that file. Use .docx or .txt, or paste the text into the task box.'}
 };
+// Steps listed under 作業手順 / Work Procedure in the reference text.
+function refSteps(t){
+  const lines=t.split('\n').map(x=>x.trim()).filter(Boolean);
+  const get=heading=>{
+    const i=lines.findIndex(x=>heading.test(x)),out=[];
+    if(i<0)return out;
+    for(const l of lines.slice(i+1)){
+      if(/^([【\[]|作業手順書|Work Standard)/.test(l))break;
+      out.push(l.replace(/^([①-⑳]|\d+[.)、．])\s*/,''));
+    }
+    return out.slice(0,30);
+  };
+  const ja=get(/^[【\[]?\s*作業手順\s*[】\]]?$/),en=get(/^[【\[]?\s*Work Procedure\s*[】\]]?$/i);
+  return(ja.length?ja:en).map((_,i)=>({ja:ja[i]||'',en:en[i]||''}));
+}
+const countSteps=()=>{const n=refSteps($('context').value).length;$('found').textContent=n?`Found ${n} work procedure steps. These will be used, and the maximum below is ignored.`:''};
+$('context').oninput=countSteps;
 $('srt').onclick=()=>{
   if(!narration.length)return $('err').textContent='There is no narration to download.';
   const t=x=>new Date(x*1000).toISOString().slice(11,23).replace('.',',');
